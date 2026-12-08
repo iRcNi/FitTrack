@@ -13,7 +13,7 @@ from typing import Any, Iterable
 
 import pandas as pd
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # v2: run_metrics, weather (CREATE IF NOT EXISTS, so v1 upgrades in place)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS activities (
@@ -87,6 +87,46 @@ CREATE TABLE IF NOT EXISTS ingest_errors (
     last_seen   TEXT NOT NULL,
     attempts    INTEGER NOT NULL,
     error       TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS run_metrics (
+    activity_id          TEXT PRIMARY KEY REFERENCES activities (activity_id) ON DELETE CASCADE,
+    metrics_version      INTEGER NOT NULL,
+    computed_at          TEXT NOT NULL,
+    source_sha256        TEXT,              -- fit_sha256 the metrics were computed from
+    is_treadmill         INTEGER,
+    moving_s             REAL,
+    window_s             REAL,              -- analysed part: after warm-up, before cool-down
+    window_distance_m    REAL,
+    avg_speed_mps        REAL,
+    avg_hr               REAL,
+    avg_power_w          REAL,
+    avg_cadence_spm      REAL,
+    window_ascent_m      REAL,
+    ef_speed             REAL,              -- m/min per bpm
+    ef_power             REAL,              -- W per bpm
+    decoupling_speed_pct REAL,              -- Pa:HR
+    decoupling_power_pct REAL,              -- Pw:HR
+    hr_drift_bpm         REAL,
+    speed_cv             REAL,
+    power_cv             REAL,
+    hr_gap_share         REAL,
+    flags                TEXT               -- JSON list
+);
+
+CREATE TABLE IF NOT EXISTS weather (
+    activity_id     TEXT PRIMARY KEY REFERENCES activities (activity_id) ON DELETE CASCADE,
+    status          TEXT NOT NULL CHECK (status IN ('ok', 'error', 'indoor', 'no_gps')),
+    source          TEXT,
+    lat             REAL,                   -- rounded position actually sent
+    lon             REAL,
+    temp_c          REAL,
+    dew_point_c     REAL,
+    humidity_pct    REAL,
+    apparent_temp_c REAL,
+    wind_kph        REAL,
+    error           TEXT,
+    fetched_at      TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sync_runs (
@@ -239,6 +279,29 @@ def finish_sync_run(conn: sqlite3.Connection, run_id: int, counts: dict[str, int
             "WHERE id = ?",
             (now_iso(), counts["new"], counts["updated"], counts["skipped"], counts["failed"], run_id),
         )
+
+
+# ---------------------------------------------------------- run metrics
+
+def _upsert(conn: sqlite3.Connection, table: str, row: dict[str, Any]) -> None:
+    cols = list(row)
+    conn.execute(
+        f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)}) "
+        f"ON CONFLICT (activity_id) DO UPDATE SET "
+        + ", ".join(f"{c} = excluded.{c}" for c in cols if c != "activity_id"),
+        [row[c] for c in cols],
+    )
+
+
+def upsert_run_metrics(conn: sqlite3.Connection, activity_id: str, metrics: dict[str, Any],
+                       source_sha256: str | None) -> None:
+    row = {**metrics, "activity_id": activity_id, "computed_at": now_iso(),
+           "source_sha256": source_sha256, "flags": dumps(metrics.get("flags", []))}
+    _upsert(conn, "run_metrics", row)
+
+
+def upsert_weather(conn: sqlite3.Connection, activity_id: str, row: dict[str, Any]) -> None:
+    _upsert(conn, "weather", {**row, "activity_id": activity_id, "fetched_at": now_iso()})
 
 
 def dumps(value: Any) -> str:

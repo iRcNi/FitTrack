@@ -22,6 +22,21 @@ api_key_env = "GARMIN_API_KEY"
 # max_retries = 5            # on HTTP 429 / 5xx / network errors, with backoff
 # timeout_s = 60
 
+[analysis]
+# Per-run metrics (runlab analyze). Defaults shown; changing them? run `runlab analyze --force`.
+# warmup_s = 600            # skip the first 10 min of moving time
+# cooldown_s = 60
+# min_speed_mps = 1.0       # slower = standing/walking, not counted
+# min_ef_s = 600            # analysed minutes needed for EF
+# min_decoupling_s = 1200   # ... and for decoupling
+# unsteady_cv = 0.12        # pace/power variation above this = "unsteady" (intervals)
+# hilly_m_per_km = 10
+
+[weather]
+# Heat for outdoor runs from Open-Meteo (free, no key). Sends only the start
+# position rounded to ~1 km and the date. Set false to never call it.
+enabled = true
+
 [athlete]
 # Used from phase 2 onwards (zones, verdicts). Not read by the ingestion layer.
 # lthr = 172

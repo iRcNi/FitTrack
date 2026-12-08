@@ -29,6 +29,8 @@ class Config:
     sync: SyncConfig
     garmin: dict[str, Any] = field(default_factory=dict)
     athlete: dict[str, Any] = field(default_factory=dict)
+    analysis: dict[str, Any] = field(default_factory=dict)
+    weather: dict[str, Any] = field(default_factory=dict)
 
     @property
     def db_path(self) -> Path:
@@ -80,4 +82,6 @@ def load_config(path: str | Path) -> Config:
         sync=sync,
         garmin=dict(raw.get("garmin", {})),
         athlete=dict(raw.get("athlete", {})),
+        analysis=dict(raw.get("analysis", {})),
+        weather=dict(raw.get("weather", {})),
     )

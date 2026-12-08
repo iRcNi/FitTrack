@@ -124,7 +124,9 @@ def workspace(tmp_path: Path):
     inbox.mkdir()
     cfg_path = tmp_path / "config.toml"
     cfg_path.write_text(
-        '[paths]\ndata_dir = "data"\n[sync]\nsource = "folder"\nfolder = "inbox"\n',
+        '[paths]\ndata_dir = "data"\n'
+        '[weather]\nenabled = false\n'     # tests never call the real weather API
+        '[sync]\nsource = "folder"\nfolder = "inbox"\n',  # last, so tests can append sync keys
         encoding="utf-8",
     )
     return tmp_path, inbox, cfg_path

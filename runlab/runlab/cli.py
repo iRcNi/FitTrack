@@ -1,4 +1,4 @@
-"""Command line: runlab [--config PATH] {sync, reparse, status, show}."""
+"""Command line: runlab [--config PATH] {sync, reparse, analyze, runs, status, show}."""
 from __future__ import annotations
 
 import argparse
@@ -8,6 +8,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .analysis.runner import AnalyzeResult, analyze, flags_of, run_table
 from .config import Config, ConfigError, load_config
 from .ingest.fetchers import FolderFetcher
 from .store import db
@@ -47,7 +48,60 @@ def _hms(seconds) -> str:
 
 def cmd_sync(cfg: Config, args) -> int:
     fetcher = _fetcher(cfg, args.source, args.path)
-    return _report(sync(cfg, fetcher, since=args.since, force=args.force))
+    code = _report(sync(cfg, fetcher, since=args.since, force=args.force))
+    if not args.no_analyze:
+        code = max(code, _report_analyze(analyze(cfg)))
+    return code
+
+
+def _report_analyze(result: AnalyzeResult) -> int:
+    print(f"analyzed {result.analyzed}  weather {result.weather}  unchanged {result.skipped}  "
+          f"failed {result.failed}")
+    for activity_id, message in result.errors:
+        print(f"  ! {activity_id}: {message}")
+    return 1 if result.failed else 0
+
+
+def cmd_analyze(cfg: Config, args) -> int:
+    return _report_analyze(analyze(cfg, args.ids or None, force=args.force, weather=not args.no_weather))
+
+
+def _fmt(value, spec: str, width: int) -> str:
+    return f"{value:{spec}}".rjust(width) if value is not None else "-".rjust(width)
+
+
+def _pace(speed_mps) -> str:
+    if not speed_mps:
+        return "-"
+    s = 1000 / speed_mps
+    return f"{int(s // 60)}:{int(s % 60):02d}"
+
+
+def cmd_runs(cfg: Config, args) -> int:
+    conn = db.connect(cfg.db_path)
+    try:
+        rows = run_table(conn, args.n)
+        if not rows:
+            print("no analysed runs yet: run `runlab analyze`")
+            return 0
+        print(f"{'date':<10} {'km':>5} {'pace':>5} {'HR':>4} {'W':>4} {'EF':>5} {'EFpw':>5} "
+              f"{'Pa:HR':>6} {'Pw:HR':>6} {'temp':>5} {'dew':>5}  flags / name")
+        for r in rows:
+            when = (r["start_time_local"] or r["start_time_utc"] or "")[:10]
+            km = r["distance_m"] / 1000 if r["distance_m"] else None
+            temp = r["temp_c"] if r["w_status"] == "ok" else None
+            dew = r["dew_point_c"] if r["w_status"] == "ok" else None
+            flags = ",".join(flags_of(r))
+            print(f"{when:<10} {_fmt(km, '.1f', 5)} {_pace(r['avg_speed_mps']):>5} "
+                  f"{_fmt(r['avg_hr'], '.0f', 4)} {_fmt(r['avg_power_w'], '.0f', 4)} "
+                  f"{_fmt(r['ef_speed'], '.3f', 5)} {_fmt(r['ef_power'], '.3f', 5)} "
+                  f"{_fmt(r['decoupling_speed_pct'], '.1f', 6)} {_fmt(r['decoupling_power_pct'], '.1f', 6)} "
+                  f"{_fmt(temp, '.0f', 5)} {_fmt(dew, '.0f', 5)}  {flags + ' ' if flags else ''}{r['name'] or ''}")
+        print("\nEF = m/min per bpm, EFpw = W per bpm, Pa:HR / Pw:HR = decoupling % "
+              "(lower is better, < 5 is steady). Window excludes the warm-up.")
+    finally:
+        conn.close()
+    return 0
 
 
 def cmd_reparse(cfg: Config, args) -> int:
@@ -109,6 +163,18 @@ def cmd_show(cfg: Config, args) -> int:
                               "GROUP BY event, event_type", (args.id,)).fetchall()
         print(f"laps: {laps}")
         print("events: " + ", ".join(f"{e['event']}/{e['event_type']} x{e['n']}" for e in events))
+        m = conn.execute("SELECT * FROM run_metrics WHERE activity_id = ?", (args.id,)).fetchone()
+        if m:
+            print("\nrun metrics (analysis window):")
+            for key in m.keys():
+                if key not in ("activity_id",):
+                    print(f"  {key:<24} {m[key]}")
+        w = conn.execute("SELECT * FROM weather WHERE activity_id = ?", (args.id,)).fetchone()
+        if w:
+            print("\nweather:")
+            for key in w.keys():
+                if key != "activity_id" and w[key] is not None:
+                    print(f"  {key:<24} {w[key]}")
         if row["stream_file"]:
             df = FileStore(cfg.data_dir).read_stream(row["stream_file"])
             print(f"\nstream: {len(df)} rows, column coverage:")
@@ -130,7 +196,18 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--path", help="folder of FIT/ZIP files (folder source)")
     s.add_argument("--since", type=_date, help="YYYY-MM-DD, overrides the automatic window")
     s.add_argument("--force", action="store_true", help="re-download and rebuild even if stored")
+    s.add_argument("--no-analyze", action="store_true", help="skip `analyze` after syncing")
     s.set_defaults(func=cmd_sync)
+
+    a = sub.add_parser("analyze", help="compute run metrics (EF, decoupling) and weather")
+    a.add_argument("ids", nargs="*", help="activity ids (default: all runs that need it)")
+    a.add_argument("--force", action="store_true", help="recompute everything, refetch weather")
+    a.add_argument("--no-weather", action="store_true", help="skip the weather lookup")
+    a.set_defaults(func=cmd_analyze)
+
+    rn = sub.add_parser("runs", help="table of analysed runs")
+    rn.add_argument("-n", type=int, default=20, help="how many recent runs to list")
+    rn.set_defaults(func=cmd_runs)
 
     r = sub.add_parser("reparse", help="rebuild from archived FIT files")
     r.add_argument("ids", nargs="*", help="activity ids (default: all)")

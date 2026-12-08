@@ -1,8 +1,12 @@
-# runlab: phase 1 (ingest and store)
+# runlab
 
-Pulls your activities, archives the original FIT files, and turns each one into
-a clean per-second stream plus summary, lap and event tables. Everything later
-(EF, decoupling, verdicts, dashboard) reads from what this layer stores.
+* **Phase 1 (ingest and store):** pulls your activities, archives the original
+  FIT files, and turns each one into a clean per-second stream plus summary,
+  lap and event tables.
+* **Phase 2 (per-run analysis):** efficiency factor, aerobic decoupling and the
+  weather for every run (see [Run metrics](#run-metrics-phase-2)).
+
+Later phases (verdicts, training load, dashboard) read from what these store.
 
 ## Setup
 
@@ -10,7 +14,7 @@ a clean per-second stream plus summary, lap and event tables. Everything later
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 cp config.example.toml config.toml
-pytest                                                 # 27 tests, synthetic FIT files + fake Garmin API
+pytest                                                 # 43 tests, synthetic data, no network
 ```
 
 ## Usage
@@ -23,6 +27,9 @@ runlab sync --force              # re-download and rebuild everything in the win
 runlab status                    # counts, last sync, errors, latest runs
 runlab show 22002                # one activity: summary, warnings, stream coverage
 runlab reparse                   # rebuild all from archived FIT (after parser changes)
+runlab analyze                   # run metrics + weather (sync already does this; --no-analyze to skip)
+runlab analyze --force           # recompute all after changing [analysis] settings
+runlab runs -n 30                # table: pace, HR, power, EF, decoupling, temp, dew point, flags
 ```
 
 `python -m runlab ...` works too. Exit codes: 0 = OK, 1 = some activities failed, 2 = config/setup error.
@@ -73,6 +80,27 @@ Notes for phase 2:
   Double it for steps/min on runs.
 * `temperature_c` is the watch sensor and reads high; use weather data for heat adjustment.
 
+## Run metrics (phase 2)
+
+Computed for every run in `runlab/analysis/metrics.py`, stored in `run_metrics`:
+
+* **Analysis window:** moving time only (pauses and standing/walking removed),
+  after a 10-minute warm-up and before the last minute.
+* **EF** = speed (m/min) / HR, and **EF power** = W / HR. Higher = fitter.
+* **Decoupling** (Pa:HR for pace, Pw:HR for power): how much output per
+  heartbeat drops from the first to the second half of the window. Under 5 %
+  on a steady run is the usual sign of a solid aerobic base.
+* **Flags** mark runs that shouldn't be compared directly: `treadmill` (wrist
+  speed, no GPS), `too_short` (< 10 min window for EF, < 20 min for
+  decoupling), `unsteady` (intervals), `hilly`, `hr_gaps`, `no_power`.
+* **Weather** (`weather` table): temperature, dew point, humidity, apparent
+  temperature and wind, averaged over the run, from Open-Meteo for outdoor
+  runs. Dew point is the best single heat-stress number. Failed lookups retry
+  on the next analyze. Indoor runs are stored as `indoor`.
+
+Bump `METRICS_VERSION` in `metrics.py` when a definition changes; the next
+analyze recomputes everything.
+
 ## Design rules
 
 * **Idempotent** by `activity_id`: running sync twice changes nothing.
@@ -98,5 +126,8 @@ runlab/
   ingest/garmin.py          Garmin Connect Personal API fetcher
   store/db.py               SQLite schema and queries
   store/files.py            FIT archive and Parquet streams
-tests/                      synthetic FIT builder + parser and sync tests
+  analysis/metrics.py       EF, decoupling, flags (pure functions on a stream)
+  analysis/weather.py       Open-Meteo lookup
+  analysis/runner.py        `analyze`: which runs need work, storing results
+tests/                      synthetic FIT builder, fake APIs, parser/sync/analysis tests
 ```
