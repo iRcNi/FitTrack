@@ -1,0 +1,27 @@
+# runlab configuration. Copy to config.toml and edit.
+# Relative paths are resolved against the folder this file lives in.
+
+[paths]
+data_dir = "data"            # SQLite DB, archived FIT files and Parquet streams go here
+
+[sync]
+source = "folder"            # "garmin" (Personal API) or "folder" (FIT/ZIP files on disk)
+folder = "inbox"             # used when source = "folder"
+initial_backfill_days = 3650 # how far back the very first sync looks
+overlap_days = 3             # later syncs re-check this many days before the newest stored activity
+sports = []                  # empty = ingest every sport (needed later for the training-load model)
+                             # e.g. ["running"] to keep only runs
+
+[garmin]
+# Garmin Connect Personal API. Create a key at Garmin Connect > Settings >
+# Personal API Key and put it in this environment variable (never in this file).
+api_key_env = "GARMIN_API_KEY"
+# Optional tuning (defaults shown):
+# request_delay_s = 1.0      # pause between requests; Garmin documents no rate limit
+# page_size = 100            # activities per list request
+# max_retries = 5            # on HTTP 429 / 5xx / network errors, with backoff
+# timeout_s = 60
+
+[athlete]
+# Used from phase 2 onwards (zones, verdicts). Not read by the ingestion layer.
+# lthr = 172

@@ -1,0 +1,249 @@
+"""SQLite storage: one row per activity, plus laps, events, errors and sync history.
+
+Times are stored as ISO-8601 strings. UTC values always carry '+00:00', so
+string ordering equals time ordering.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable
+
+import pandas as pd
+
+SCHEMA_VERSION = 1
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS activities (
+    activity_id               TEXT PRIMARY KEY,
+    status                    TEXT NOT NULL CHECK (status IN ('ok', 'filtered')),
+    name                      TEXT,
+    sport                     TEXT,
+    sub_sport                 TEXT,
+    start_time_utc            TEXT,
+    local_offset_s            INTEGER,
+    start_time_local          TEXT,
+    elapsed_s                 REAL,
+    timer_s                   REAL,
+    distance_m                REAL,
+    avg_speed_mps             REAL,
+    max_speed_mps             REAL,
+    avg_hr                    REAL,
+    max_hr                    REAL,
+    avg_cadence               REAL,
+    ascent_m                  REAL,
+    descent_m                 REAL,
+    calories                  REAL,
+    training_effect           REAL,
+    anaerobic_training_effect REAL,
+    n_records                 INTEGER,
+    n_sessions                INTEGER,
+    has_hr                    INTEGER,
+    has_gps                   INTEGER,
+    has_power                 INTEGER,
+    device                    TEXT,
+    fit_sha256                TEXT NOT NULL,
+    fit_file                  TEXT NOT NULL,   -- relative to data_dir
+    stream_file               TEXT,            -- relative to data_dir; NULL when filtered
+    parser_version            INTEGER NOT NULL,
+    parse_warnings            TEXT,            -- JSON list
+    summary_json              TEXT,            -- raw summary from the fetcher
+    ingested_at               TEXT NOT NULL,
+    updated_at                TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_activities_start ON activities (start_time_utc);
+CREATE INDEX IF NOT EXISTS ix_activities_sport ON activities (sport);
+
+CREATE TABLE IF NOT EXISTS laps (
+    activity_id    TEXT NOT NULL REFERENCES activities (activity_id) ON DELETE CASCADE,
+    lap_index      INTEGER NOT NULL,
+    start_time_utc TEXT,
+    elapsed_s      REAL,
+    timer_s        REAL,
+    distance_m     REAL,
+    avg_speed_mps  REAL,
+    avg_hr         REAL,
+    max_hr         REAL,
+    avg_cadence    REAL,
+    ascent_m       REAL,
+    trigger        TEXT,
+    PRIMARY KEY (activity_id, lap_index)
+);
+
+CREATE TABLE IF NOT EXISTS events (
+    activity_id   TEXT NOT NULL REFERENCES activities (activity_id) ON DELETE CASCADE,
+    seq           INTEGER NOT NULL,
+    timestamp_utc TEXT,
+    event         TEXT,
+    event_type    TEXT,
+    PRIMARY KEY (activity_id, seq)
+);
+
+CREATE TABLE IF NOT EXISTS ingest_errors (
+    activity_id TEXT PRIMARY KEY,
+    first_seen  TEXT NOT NULL,
+    last_seen   TEXT NOT NULL,
+    attempts    INTEGER NOT NULL,
+    error       TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sync_runs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at  TEXT NOT NULL,
+    finished_at TEXT,
+    source      TEXT NOT NULL,
+    since       TEXT,
+    new         INTEGER DEFAULT 0,
+    updated     INTEGER DEFAULT 0,
+    skipped     INTEGER DEFAULT 0,
+    failed      INTEGER DEFAULT 0
+);
+"""
+
+ACTIVITY_COLUMNS = (
+    "activity_id", "status", "name", "sport", "sub_sport", "start_time_utc", "local_offset_s",
+    "start_time_local", "elapsed_s", "timer_s", "distance_m", "avg_speed_mps", "max_speed_mps",
+    "avg_hr", "max_hr", "avg_cadence", "ascent_m", "descent_m", "calories", "training_effect",
+    "anaerobic_training_effect", "n_records", "n_sessions", "has_hr", "has_gps", "has_power",
+    "device", "fit_sha256", "fit_file", "stream_file", "parser_version", "parse_warnings",
+    "summary_json", "ingested_at", "updated_at",
+)
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def iso(value: Any) -> str | None:
+    if value is None or (isinstance(value, float) and pd.isna(value)) or value is pd.NaT:
+        return None
+    if isinstance(value, pd.Timestamp):
+        value = value.to_pydatetime()
+    if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            value = value.astimezone(timezone.utc)
+        return value.isoformat()
+    return str(value)
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version > SCHEMA_VERSION:
+        raise RuntimeError(f"database schema v{version} is newer than this code (v{SCHEMA_VERSION})")
+    if version < SCHEMA_VERSION:
+        with conn:
+            conn.executescript(_SCHEMA)
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    return conn
+
+
+# ------------------------------------------------------------- activities
+
+def get_activity(conn: sqlite3.Connection, activity_id: str) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM activities WHERE activity_id = ?", (activity_id,)).fetchone()
+
+
+def upsert_activity(conn: sqlite3.Connection, row: dict[str, Any]) -> None:
+    """Insert or replace one activity. Call inside a transaction."""
+    unknown = set(row) - set(ACTIVITY_COLUMNS)
+    if unknown:
+        raise KeyError(f"unknown activity columns: {sorted(unknown)}")
+    cols = list(row)
+    placeholders = ", ".join("?" for _ in cols)
+    updates = ", ".join(f"{c} = excluded.{c}" for c in cols if c not in ("activity_id", "ingested_at"))
+    conn.execute(
+        f"INSERT INTO activities ({', '.join(cols)}) VALUES ({placeholders}) "
+        f"ON CONFLICT (activity_id) DO UPDATE SET {updates}",
+        [row[c] for c in cols],
+    )
+
+
+def update_metadata(conn: sqlite3.Connection, activity_id: str, name: str | None, summary_json: str) -> None:
+    conn.execute(
+        "UPDATE activities SET name = ?, summary_json = ?, updated_at = ? WHERE activity_id = ?",
+        (name, summary_json, now_iso(), activity_id),
+    )
+
+
+def replace_laps(conn: sqlite3.Connection, activity_id: str, laps: pd.DataFrame) -> None:
+    conn.execute("DELETE FROM laps WHERE activity_id = ?", (activity_id,))
+    conn.executemany(
+        "INSERT INTO laps VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [(activity_id, int(r.lap_index), iso(r.start_time), _f(r.elapsed_s), _f(r.timer_s),
+          _f(r.distance_m), _f(r.avg_speed_mps), _f(r.avg_hr), _f(r.max_hr), _f(r.avg_cadence),
+          _f(r.ascent_m), r.trigger) for r in laps.itertuples(index=False)],
+    )
+
+
+def replace_events(conn: sqlite3.Connection, activity_id: str, events: pd.DataFrame) -> None:
+    conn.execute("DELETE FROM events WHERE activity_id = ?", (activity_id,))
+    conn.executemany(
+        "INSERT INTO events VALUES (?, ?, ?, ?, ?)",
+        [(activity_id, i, iso(r.timestamp), r.event, r.event_type)
+         for i, r in enumerate(events.itertuples(index=False))],
+    )
+
+
+def latest_start(conn: sqlite3.Connection) -> datetime | None:
+    value = conn.execute("SELECT MAX(start_time_utc) FROM activities").fetchone()[0]
+    return datetime.fromisoformat(value) if value else None
+
+
+def all_activity_ids(conn: sqlite3.Connection) -> list[str]:
+    return [r[0] for r in conn.execute("SELECT activity_id FROM activities ORDER BY start_time_utc")]
+
+
+def _f(value: Any) -> float | None:
+    return None if value is None or pd.isna(value) else float(value)
+
+
+# ----------------------------------------------------------------- errors
+
+def record_error(conn: sqlite3.Connection, activity_id: str, error: str) -> None:
+    ts = now_iso()
+    with conn:
+        conn.execute(
+            "INSERT INTO ingest_errors VALUES (?, ?, ?, 1, ?) "
+            "ON CONFLICT (activity_id) DO UPDATE SET last_seen = excluded.last_seen, "
+            "attempts = attempts + 1, error = excluded.error",
+            (activity_id, ts, ts, error[:2000]),
+        )
+
+
+def clear_error(conn: sqlite3.Connection, activity_id: str) -> None:
+    conn.execute("DELETE FROM ingest_errors WHERE activity_id = ?", (activity_id,))
+
+
+# ------------------------------------------------------------- sync runs
+
+def start_sync_run(conn: sqlite3.Connection, source: str, since: datetime | None) -> int:
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO sync_runs (started_at, source, since) VALUES (?, ?, ?)",
+            (now_iso(), source, iso(since)),
+        )
+    return int(cur.lastrowid)
+
+
+def finish_sync_run(conn: sqlite3.Connection, run_id: int, counts: dict[str, int]) -> None:
+    with conn:
+        conn.execute(
+            "UPDATE sync_runs SET finished_at = ?, new = ?, updated = ?, skipped = ?, failed = ? "
+            "WHERE id = ?",
+            (now_iso(), counts["new"], counts["updated"], counts["skipped"], counts["failed"], run_id),
+        )
+
+
+def dumps(value: Any) -> str:
+    return json.dumps(value, default=str, sort_keys=True, ensure_ascii=False)
+
+
+def iter_rows(conn: sqlite3.Connection, sql: str, params: Iterable[Any] = ()) -> list[sqlite3.Row]:
+    return conn.execute(sql, tuple(params)).fetchall()
