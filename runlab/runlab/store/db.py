@@ -13,7 +13,7 @@ from typing import Any, Iterable
 
 import pandas as pd
 
-SCHEMA_VERSION = 2  # v2: run_metrics, weather (CREATE IF NOT EXISTS, so v1 upgrades in place)
+SCHEMA_VERSION = 3  # v2: run_metrics, weather; v3: hr_zones, run_assessments (CREATE IF NOT EXISTS: upgrades in place)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS activities (
@@ -127,6 +127,37 @@ CREATE TABLE IF NOT EXISTS weather (
     wind_kph        REAL,
     error           TEXT,
     fetched_at      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hr_zones (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    fetched_at TEXT NOT NULL,                -- zones valid from here on
+    source     TEXT NOT NULL,
+    sport      TEXT,
+    method     TEXT,
+    resting_hr INTEGER,
+    lthr       INTEGER,
+    max_hr     INTEGER,
+    floors     TEXT NOT NULL,                -- JSON [z1, z2, z3, z4, z5] floors in bpm
+    raw_json   TEXT
+);
+
+CREATE TABLE IF NOT EXISTS run_assessments (
+    activity_id      TEXT PRIMARY KEY REFERENCES activities (activity_id) ON DELETE CASCADE,
+    assess_version   INTEGER NOT NULL,
+    computed_at      TEXT NOT NULL,
+    run_type         TEXT NOT NULL,          -- recovery, easy, long, tempo, threshold, intervals, race
+    type_source      TEXT NOT NULL,          -- tag or auto
+    type_reason      TEXT,
+    zones_key        TEXT,                   -- zone set used; NULL when no zones are known
+    tiz_sha256       TEXT,                   -- fit_sha256 the time-in-zone was computed from
+    time_in_zones    TEXT,                   -- JSON [z0..z5] shares of the analysis window
+    verdict          TEXT NOT NULL,          -- good, ok, off, n/a
+    summary          TEXT,
+    checks           TEXT,                   -- JSON list of {name, status, message}
+    baseline_ef      REAL,
+    baseline_n       INTEGER,
+    ef_delta_pct     REAL
 );
 
 CREATE TABLE IF NOT EXISTS sync_runs (
@@ -302,6 +333,12 @@ def upsert_run_metrics(conn: sqlite3.Connection, activity_id: str, metrics: dict
 
 def upsert_weather(conn: sqlite3.Connection, activity_id: str, row: dict[str, Any]) -> None:
     _upsert(conn, "weather", {**row, "activity_id": activity_id, "fetched_at": now_iso()})
+
+
+def upsert_assessment(conn: sqlite3.Connection, activity_id: str, row: dict[str, Any],
+                      tiz_sha256: str | None) -> None:
+    _upsert(conn, "run_assessments", {**row, "activity_id": activity_id, "computed_at": now_iso(),
+                                      "tiz_sha256": tiz_sha256})
 
 
 def dumps(value: Any) -> str:

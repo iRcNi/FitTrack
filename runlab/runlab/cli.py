@@ -1,4 +1,4 @@
-"""Command line: runlab [--config PATH] {sync, reparse, analyze, runs, status, show}."""
+"""Command line: runlab [--config PATH] {sync, reparse, analyze, runs, zones, status, show}."""
 from __future__ import annotations
 
 import argparse
@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .analysis.runner import AnalyzeResult, analyze, flags_of, run_table
+from .analysis.zones import ZoneResolver, parse_garmin_zones, save_garmin_zones
 from .config import Config, ConfigError, load_config
 from .ingest.fetchers import FolderFetcher
 from .store import db
@@ -46,17 +47,59 @@ def _hms(seconds) -> str:
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
 
+def _refresh_zones(cfg: Config, fetcher) -> None:
+    """Store the Garmin profile's HR zones if they changed. Never fails the sync."""
+    if not hasattr(fetcher, "fetch_hr_zones"):
+        return
+    try:
+        parsed = parse_garmin_zones(fetcher.fetch_hr_zones())
+        conn = db.connect(cfg.db_path)
+        try:
+            if save_garmin_zones(conn, parsed):
+                print(f"heart-rate zones updated from Garmin: floors {parsed['floors']}")
+        finally:
+            conn.close()
+    except Exception as exc:
+        print(f"warning: could not read heart-rate zones from Garmin: {exc}", file=sys.stderr)
+
+
 def cmd_sync(cfg: Config, args) -> int:
     fetcher = _fetcher(cfg, args.source, args.path)
     code = _report(sync(cfg, fetcher, since=args.since, force=args.force))
+    _refresh_zones(cfg, fetcher)
     if not args.no_analyze:
         code = max(code, _report_analyze(analyze(cfg)))
     return code
 
 
+def cmd_zones(cfg: Config, args) -> int:
+    if args.refresh:
+        from .ingest.garmin import GarminFetcher
+        _refresh_zones(cfg, GarminFetcher(cfg.garmin))
+    conn = db.connect(cfg.db_path)
+    try:
+        resolver = ZoneResolver(conn, cfg.athlete)
+        zones = resolver.latest()
+        if zones is None:
+            print("no heart-rate zones yet: run `runlab zones --refresh` (Garmin) "
+                  "or set [athlete] lthr / hr_zone_floors in config.toml")
+            return 1
+        print(f"zones in use: {zones.describe()}")
+        names = ["below Z1", "Z1 recovery", "Z2 easy", "Z3 tempo", "Z4 threshold", "Z5 max"]
+        bounds = [0, *zones.floors, None]
+        for i, label in enumerate(names):
+            lo, hi = bounds[i], bounds[i + 1]
+            print(f"  {label:<13} {lo if i else '':>4}{'-' if i else '<'}{(hi - 1) if hi else '':<4} bpm")
+        if resolver.override is None:
+            print(f"Garmin zone sets stored: {len(resolver.history)}")
+    finally:
+        conn.close()
+    return 0
+
+
 def _report_analyze(result: AnalyzeResult) -> int:
-    print(f"analyzed {result.analyzed}  weather {result.weather}  unchanged {result.skipped}  "
-          f"failed {result.failed}")
+    print(f"analyzed {result.analyzed}  weather {result.weather}  assessed {result.assessed}  "
+          f"unchanged {result.skipped}  failed {result.failed}")
     for activity_id, message in result.errors:
         print(f"  ! {activity_id}: {message}")
     return 1 if result.failed else 0
@@ -85,20 +128,25 @@ def cmd_runs(cfg: Config, args) -> int:
             print("no analysed runs yet: run `runlab analyze`")
             return 0
         print(f"{'date':<10} {'km':>5} {'pace':>5} {'HR':>4} {'W':>4} {'EF':>5} {'EFpw':>5} "
-              f"{'Pa:HR':>6} {'Pw:HR':>6} {'temp':>5} {'dew':>5}  flags / name")
+              f"{'Pa:HR':>6} {'Pw:HR':>6} {'dew':>4}  {'type':<12} {'verdict':<7} {'EF±':>6}  name")
         for r in rows:
             when = (r["start_time_local"] or r["start_time_utc"] or "")[:10]
             km = r["distance_m"] / 1000 if r["distance_m"] else None
-            temp = r["temp_c"] if r["w_status"] == "ok" else None
             dew = r["dew_point_c"] if r["w_status"] == "ok" else None
-            flags = ",".join(flags_of(r))
+            run_type = r["run_type"] or "-"
+            if r["type_source"] == "tag":
+                run_type = "#" + run_type
+            if "treadmill" in flags_of(r):
+                run_type += " (tm)"
             print(f"{when:<10} {_fmt(km, '.1f', 5)} {_pace(r['avg_speed_mps']):>5} "
                   f"{_fmt(r['avg_hr'], '.0f', 4)} {_fmt(r['avg_power_w'], '.0f', 4)} "
                   f"{_fmt(r['ef_speed'], '.3f', 5)} {_fmt(r['ef_power'], '.3f', 5)} "
                   f"{_fmt(r['decoupling_speed_pct'], '.1f', 6)} {_fmt(r['decoupling_power_pct'], '.1f', 6)} "
-                  f"{_fmt(temp, '.0f', 5)} {_fmt(dew, '.0f', 5)}  {flags + ' ' if flags else ''}{r['name'] or ''}")
-        print("\nEF = m/min per bpm, EFpw = W per bpm, Pa:HR / Pw:HR = decoupling % "
-              "(lower is better, < 5 is steady). Window excludes the warm-up.")
+                  f"{_fmt(dew, '.0f', 4)}  {run_type:<12} {r['verdict'] or '-':<7} "
+                  f"{_fmt(r['ef_delta_pct'], '+.1f', 6)}  {r['name'] or ''}")
+        print("\nEF = m/min per bpm, EFpw = W per bpm, Pa:HR / Pw:HR = decoupling % (< 5 is steady), "
+              "dew = dew point °C.\ntype: #tag = from the run name, (tm) = treadmill. "
+              "EF± = % vs similar recent runs. Details: runlab show <id>")
     finally:
         conn.close()
     return 0
@@ -163,6 +211,16 @@ def cmd_show(cfg: Config, args) -> int:
                               "GROUP BY event, event_type", (args.id,)).fetchall()
         print(f"laps: {laps}")
         print("events: " + ", ".join(f"{e['event']}/{e['event_type']} x{e['n']}" for e in events))
+        r = conn.execute("SELECT * FROM run_assessments WHERE activity_id = ?", (args.id,)).fetchone()
+        if r:
+            print(f"\nverdict: {r['verdict'].upper()} - {r['summary']}")
+            print(f"  type: {r['run_type']} ({r['type_source']}: {r['type_reason']})")
+            for c in json.loads(r["checks"] or "[]"):
+                print(f"  [{c['status']:<4}] {c['name']}: {c['message']}")
+            if r["time_in_zones"]:
+                tiz = json.loads(r["time_in_zones"])
+                print("  time in zones: " + "  ".join(
+                    f"{'<Z1' if i == 0 else f'Z{i}'} {s:.0%}" for i, s in enumerate(tiz["shares"])))
         m = conn.execute("SELECT * FROM run_metrics WHERE activity_id = ?", (args.id,)).fetchone()
         if m:
             print("\nrun metrics (analysis window):")
@@ -208,6 +266,10 @@ def build_parser() -> argparse.ArgumentParser:
     rn = sub.add_parser("runs", help="table of analysed runs")
     rn.add_argument("-n", type=int, default=20, help="how many recent runs to list")
     rn.set_defaults(func=cmd_runs)
+
+    z = sub.add_parser("zones", help="heart-rate zones in use")
+    z.add_argument("--refresh", action="store_true", help="read the zones from your Garmin profile now")
+    z.set_defaults(func=cmd_zones)
 
     r = sub.add_parser("reparse", help="rebuild from archived FIT files")
     r.add_argument("ids", nargs="*", help="activity ids (default: all)")

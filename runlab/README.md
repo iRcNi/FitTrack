@@ -6,7 +6,11 @@
 * **Phase 2 (per-run analysis):** efficiency factor, aerobic decoupling and the
   weather for every run (see [Run metrics](#run-metrics-phase-2)).
 
-Later phases (verdicts, training load, dashboard) read from what these store.
+* **Phase 3 (run types and verdicts):** each run gets a type (easy, long,
+  tempo...) and a verdict on whether it did its job (see
+  [Run types and verdicts](#run-types-and-verdicts-phase-3)).
+
+Later phases (training load, dashboard) read from what these store.
 
 ## Setup
 
@@ -14,7 +18,7 @@ Later phases (verdicts, training load, dashboard) read from what these store.
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 cp config.example.toml config.toml
-pytest                                                 # 43 tests, synthetic data, no network
+pytest                                                 # 67 tests, synthetic data, no network
 ```
 
 ## Usage
@@ -29,7 +33,8 @@ runlab show 22002                # one activity: summary, warnings, stream cover
 runlab reparse                   # rebuild all from archived FIT (after parser changes)
 runlab analyze                   # run metrics + weather (sync already does this; --no-analyze to skip)
 runlab analyze --force           # recompute all after changing [analysis] settings
-runlab runs -n 30                # table: pace, HR, power, EF, decoupling, temp, dew point, flags
+runlab runs -n 30                # table: pace, HR, power, EF, decoupling, dew point, type, verdict
+runlab zones                     # heart-rate zones in use (--refresh reads them from Garmin now)
 ```
 
 `python -m runlab ...` works too. Exit codes: 0 = OK, 1 = some activities failed, 2 = config/setup error.
@@ -101,6 +106,27 @@ Computed for every run in `runlab/analysis/metrics.py`, stored in `run_metrics`:
 Bump `METRICS_VERSION` in `metrics.py` when a definition changes; the next
 analyze recomputes everything.
 
+## Run types and verdicts (phase 3)
+
+`runlab/analysis/assess.py`, stored in `run_assessments`, recomputed on every analyze.
+
+* **Zones** (`analysis/zones.py`): read from your Garmin profile on each Garmin
+  sync and kept as history in `hr_zones`, so each run uses the zones that were
+  current at the time. `[athlete] lthr` or `hr_zone_floors` in config.toml
+  override Garmin.
+* **Type:** a tag in the run name wins (`#recovery #easy #long #tempo
+  #threshold #intervals #race`). Otherwise: unsteady pace with ≥ 8 % in zone 4+
+  → intervals; ≥ 75 min → long; else the zone of the average HR (after the
+  warm-up): zone 1 → recovery, 2 → easy, 3 → tempo, 4+ → threshold. Races are
+  only ever tagged.
+* **Verdict** (`good` / `ok` / `off`): easy and recovery runs must stay out of
+  zone 3+, long runs too, plus decoupling under 5 %; tempo should be mostly in
+  zones 3-4, threshold in zone 4+, intervals must reach zone 4.
+  `runlab show <id>` lists every check with its numbers.
+* **EF vs usual:** EF compared with the median of similar runs from the last 60
+  days (easy/recovery/long together, treadmill kept apart), with a note when
+  the dew point was very different. Information only; it doesn't change the verdict.
+
 ## Design rules
 
 * **Idempotent** by `activity_id`: running sync twice changes nothing.
@@ -129,5 +155,7 @@ runlab/
   analysis/metrics.py       EF, decoupling, flags (pure functions on a stream)
   analysis/weather.py       Open-Meteo lookup
   analysis/runner.py        `analyze`: which runs need work, storing results
+  analysis/zones.py         heart-rate zones: Garmin profile, config override, history
+  analysis/assess.py        run type, verdict checks, EF baseline
 tests/                      synthetic FIT builder, fake APIs, parser/sync/analysis tests
 ```

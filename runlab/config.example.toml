@@ -38,5 +38,18 @@ api_key_env = "GARMIN_API_KEY"
 enabled = true
 
 [athlete]
-# Used from phase 2 onwards (zones, verdicts). Not read by the ingestion layer.
-# lthr = 172
+# Heart-rate zones for run types and verdicts. By default they are read from your
+# Garmin profile on every Garmin sync (`runlab zones` shows them). Set ONE of these
+# to override Garmin:
+# lthr = 172                                   # Friel zones: 75/85/90/95/100 % of LTHR
+# hr_zone_floors = [137, 150, 164, 178, 192]   # floors of zones 1-5 in bpm
+
+[assess]
+# Run types and verdicts (defaults shown). A #tag in the run name always wins:
+# #recovery #easy #long #tempo #threshold #intervals #race
+# long_run_min_s = 4500      # auto "long" from 75 min moving
+# recovery_max_s = 2700      # auto "recovery" only up to 45 min
+# baseline_days = 60         # EF compared with similar runs from the last 60 days
+# baseline_min_runs = 3
+# ef_change_pct = 3          # EF change that counts as better/worse than usual
+# heat_dew_diff_c = 5        # mention heat when dew point differs this much

@@ -18,7 +18,9 @@ from ..config import Config, ConfigError
 from ..store import db
 from ..store.files import FileStore
 from . import weather as wx
+from .assess import ASSESS_VERSION, AssessSettings, RunInput, assess, time_in_zones
 from .metrics import METRICS_VERSION, AnalysisSettings, analyze_run, start_position
+from .zones import ZoneResolver
 
 log = logging.getLogger("runlab.analyze")
 
@@ -30,6 +32,7 @@ class AnalyzeResult:
     analyzed: int = 0
     skipped: int = 0
     weather: int = 0
+    assessed: int = 0
     failed: int = 0
     errors: list[tuple[str, str]] = field(default_factory=list)
 
@@ -90,9 +93,58 @@ def analyze(cfg: Config, ids: list[str] | None = None, *, force: bool = False,
                 result.failed += 1
                 result.errors.append((aid, f"{type(exc).__name__}: {exc}"))
                 log.error("failed   %s: %s", aid, exc)
+        assess_all(conn, store, cfg, settings, result)
     finally:
         conn.close()
     return result
+
+
+METRIC_KEYS = ("moving_s", "window_s", "ef_speed", "ef_power", "decoupling_speed_pct",
+               "decoupling_power_pct", "speed_cv", "power_cv")
+
+
+def assess_all(conn: sqlite3.Connection, store: FileStore, cfg: Config,
+               settings: AnalysisSettings, result: AnalyzeResult) -> None:
+    """(Re)assess every analysed run in date order.
+
+    Cheap: time-in-zone is reused unless the zones, the FIT file or the rules
+    changed; types, verdicts and baselines are recomputed every time because a
+    newly synced older run can change the baseline of later ones.
+    """
+    s = AssessSettings.from_dict(cfg.assess)
+    resolver = ZoneResolver(conn, cfg.athlete)
+    rows = conn.execute(
+        "SELECT a.activity_id AS aid, a.name, a.start_time_utc, a.sub_sport, a.has_gps, a.fit_sha256, "
+        "a.stream_file, m.*, w.status AS w_status, w.dew_point_c, r.zones_key AS r_zones, "
+        "r.tiz_sha256 AS r_sha, r.assess_version AS r_version, r.time_in_zones AS r_tiz "
+        "FROM activities a JOIN run_metrics m USING (activity_id) "
+        "LEFT JOIN weather w USING (activity_id) LEFT JOIN run_assessments r USING (activity_id) "
+        "ORDER BY a.start_time_utc").fetchall()
+    history: list[RunInput] = []
+    for row in rows:
+        aid = row["aid"]
+        try:
+            zones = resolver.for_run(row["start_time_utc"])
+            tiz = None
+            if zones is not None:
+                if (row["r_tiz"] and row["r_zones"] == zones.key and row["r_sha"] == row["fit_sha256"]
+                        and row["r_version"] == ASSESS_VERSION):
+                    tiz = json.loads(row["r_tiz"])
+                else:
+                    tiz = time_in_zones(store.read_stream(row["stream_file"]), zones, settings)
+            metrics = {k: row[k] for k in METRIC_KEYS}
+            metrics["flags"] = json.loads(row["flags"] or "[]")
+            run = RunInput(aid, row["start_time_utc"], row["name"], is_indoor(row), metrics,
+                           row["dew_point_c"] if row["w_status"] == "ok" else None)
+            assessed = assess(run, tiz, zones, history, s)
+            with conn:
+                db.upsert_assessment(conn, aid, assessed, row["fit_sha256"])
+            history.append(run)
+            result.assessed += 1
+        except Exception as exc:
+            result.failed += 1
+            result.errors.append((aid, f"assess: {type(exc).__name__}: {exc}"))
+            log.error("assess   %s: %s", aid, exc)
 
 
 def _store_weather(conn, row, stream, indoor, http_get, now) -> bool:
@@ -128,8 +180,10 @@ def _store_weather(conn, row, stream, indoor, http_get, now) -> bool:
 def run_table(conn: sqlite3.Connection, limit: int) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT a.activity_id, a.name, a.start_time_local, a.start_time_utc, a.distance_m, "
-        "m.*, w.status AS w_status, w.temp_c, w.dew_point_c FROM activities a "
+        "m.*, w.status AS w_status, w.temp_c, w.dew_point_c, "
+        "r.run_type, r.type_source, r.verdict, r.summary, r.ef_delta_pct FROM activities a "
         "JOIN run_metrics m USING (activity_id) LEFT JOIN weather w USING (activity_id) "
+        "LEFT JOIN run_assessments r USING (activity_id) "
         "ORDER BY a.start_time_utc DESC LIMIT ?", (limit,)).fetchall()
 
 

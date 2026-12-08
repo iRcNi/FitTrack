@@ -36,7 +36,8 @@ DEFAULT_BASE_URL = "https://personal.connectapi.garmin.com"
 TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token"
 LIST_PATH = "/activitylist-service/activities/search/activities"
 DOWNLOAD_PATH = "/download-service/files/activity/{activity_id}"
-ZIP_ACCEPT = "application/zip, application/x-zip-compressed, application/octet-stream"
+HR_ZONES_PATH = "/biometric-service/heartRateZones/v2"
+ZIP_ACCEPT ="application/zip, application/x-zip-compressed, application/octet-stream"
 
 TOKEN_MARGIN_S = 300          # renew a token this long before it expires
 MAX_PAGES = 10_000            # safety stop if the API keeps returning full pages
@@ -184,6 +185,10 @@ class GarminFetcher:
                 return
             offset += len(page)
         log.warning("stopped listing after %d pages", MAX_PAGES)
+
+    def fetch_hr_zones(self) -> Any:
+        """Raw heart-rate zone settings from the user's Garmin profile (a JSON list)."""
+        return json.loads(self._get(HR_ZONES_PATH) or b"null")
 
     def download_fit(self, activity_id: str) -> bytes:
         """The original activity file (a ZIP around the .fit; the sync engine unwraps it)."""

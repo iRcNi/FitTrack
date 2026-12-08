@@ -89,22 +89,38 @@ def _r(value: float | None, digits: int) -> float | None:
     return None if value is None or not np.isfinite(value) else round(float(value), digits)
 
 
-def analyze_run(stream: pd.DataFrame, *, treadmill: bool = False,
-                settings: AnalysisSettings = AnalysisSettings()) -> dict[str, Any]:
-    """Metrics for one run. ``stream`` has the columns written by the parser."""
-    df = stream.sort_values("timestamp").reset_index(drop=True)
-    flags: list[str] = ["treadmill"] if treadmill else []
+def prepare(stream: pd.DataFrame, settings: AnalysisSettings = AnalysisSettings()) -> pd.DataFrame:
+    """Per-sample frame shared by all analyses.
 
+    Columns: dt (seconds this sample counts for; 0 across pauses), moving,
+    t (cumulative moving time), in_window, and cleaned speed / hr / power
+    (NaN when out of range), cadence, alt.
+    """
+    df = stream.sort_values("timestamp").reset_index(drop=True)
     dt = df["timestamp"].diff().dt.total_seconds().fillna(0.0)
     dt = dt.where(dt <= MAX_GAP_S, 0.0)                        # pauses add no moving time
     speed = df["speed_mps"].where(df["speed_mps"].between(0, 8))
     moving = speed >= settings.min_speed_mps
     t_moving = (dt * moving).cumsum()
     moving_s = float(t_moving.iloc[-1]) if len(df) else 0.0
-
-    hr = df["heart_rate"].where(df["heart_rate"].between(50, 230))
-    power = df["power_w"].where(df["power_w"].between(30, 1000))
     in_window = moving & (t_moving >= settings.warmup_s) & (t_moving <= moving_s - settings.cooldown_s)
+    return pd.DataFrame({
+        "dt": dt, "moving": moving, "t": t_moving, "in_window": in_window, "speed": speed,
+        "hr": df["heart_rate"].where(df["heart_rate"].between(50, 230)),
+        "power": df["power_w"].where(df["power_w"].between(30, 1000)),
+        "cadence": df["cadence"], "alt": df["altitude_m"],
+    })
+
+
+def analyze_run(stream: pd.DataFrame, *, treadmill: bool = False,
+                settings: AnalysisSettings = AnalysisSettings()) -> dict[str, Any]:
+    """Metrics for one run. ``stream`` has the columns written by the parser."""
+    p = prepare(stream, settings)
+    flags: list[str] = ["treadmill"] if treadmill else []
+    dt, speed, hr, power = p["dt"], p["speed"], p["hr"], p["power"]
+    t_moving, in_window = p["t"], p["in_window"]
+    moving_s = float(t_moving.iloc[-1]) if len(p) else 0.0
+    df = p.rename(columns={"alt": "altitude_m"})
     w = pd.DataFrame({"t": t_moving, "speed": speed, "hr": hr, "power": power,
                       "cadence": df["cadence"], "alt": df["altitude_m"]})[in_window]
     window_s = float(dt[in_window].sum())

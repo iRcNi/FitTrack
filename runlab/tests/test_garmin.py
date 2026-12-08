@@ -77,6 +77,12 @@ class FakeGarmin:
                     since = q["startDate"]
                     items = [a for a in reversed(fake.activities) if a["startTimeGMT"][:10] >= since]
                     return self._reply(200, json.dumps(items[start:start + limit]).encode())
+                if url.path == "/biometric-service/heartRateZones/v2":
+                    return self._reply(200, json.dumps([{
+                        "sport": "DEFAULT", "trainingMethod": "HR_RESERVE", "restingHeartRateUsed": 60,
+                        "lactateThresholdHeartRateUsed": 170, "maxHeartRateUsed": 190,
+                        "zone1Floor": 120, "zone2Floor": 140, "zone3Floor": 152,
+                        "zone4Floor": 165, "zone5Floor": 175}]).encode())
                 if url.path.startswith("/download-service/files/activity/"):
                     aid = int(url.path.rsplit("/", 1)[1])
                     i = aid - 5000
@@ -190,3 +196,16 @@ def test_full_sync_through_garmin(garmin, workspace):
     second = sync(cfg, GarminFetcher(settings, sleep=no_sleep), since=since)
     assert second.skipped == 5
     assert sum(1 for r in fake.requests if "/download-service/" in r[1]) == downloads
+
+
+def test_sync_command_stores_garmin_zones(garmin, workspace, monkeypatch, capsys):
+    _, settings = garmin
+    _, _, cfg_path = workspace
+    garmin_toml = "\n".join(f"{k} = {json.dumps(v)}" for k, v in settings.items())
+    cfg_path.write_text(cfg_path.read_text().replace("[sync]", f"[garmin]\n{garmin_toml}\n[sync]"))
+    from runlab.cli import main
+    assert main(["--config", str(cfg_path), "sync", "--source", "garmin",
+                 "--since", "2026-11-30", "--no-analyze"]) == 0
+    assert "zones updated from Garmin: floors [120, 140, 152, 165, 175]" in capsys.readouterr().out
+    assert main(["--config", str(cfg_path), "zones"]) == 0
+    assert "LTHR 170" in capsys.readouterr().out
