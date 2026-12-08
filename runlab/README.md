@@ -10,7 +10,10 @@
   tempo...) and a verdict on whether it did its job (see
   [Run types and verdicts](#run-types-and-verdicts-phase-3)).
 
-Later phases (training load, dashboard) read from what these store.
+* **Dashboard:** a local HTML page with trends, weekly charts and a detail view per
+  run (see [Dashboard](#dashboard)).
+
+Later phases (training load, training plan) read from what these store.
 
 ## Setup
 
@@ -18,7 +21,7 @@ Later phases (training load, dashboard) read from what these store.
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 cp config.example.toml config.toml
-pytest                                                 # 67 tests, synthetic data, no network
+pytest                                                 # 72 tests, synthetic data, no network
 ```
 
 ## Usage
@@ -35,6 +38,7 @@ runlab analyze                   # run metrics + weather (sync already does this
 runlab analyze --force           # recompute all after changing [analysis] settings
 runlab runs -n 30                # table: pace, HR, power, EF, decoupling, dew point, type, verdict
 runlab zones                     # heart-rate zones in use (--refresh reads them from Garmin now)
+runlab dashboard                 # build the dashboard and open it in your browser
 ```
 
 `python -m runlab ...` works too. Exit codes: 0 = OK, 1 = some activities failed, 2 = config/setup error.
@@ -127,6 +131,24 @@ analyze recomputes everything.
   days (easy/recovery/long together, treadmill kept apart), with a note when
   the dew point was very different. Information only; it doesn't change the verdict.
 
+## Dashboard
+
+`runlab dashboard` writes `data/dashboard/index.html` and opens it; `sync` and
+`analyze` keep it up to date. It is a plain file: no server, nothing loaded
+from the internet, your data stays on your machine. Open it again any time
+from that path (bookmark it).
+
+* Filters for the period (4 weeks to all) and outdoor/treadmill apply to everything.
+* Aerobic efficiency and decoupling per run, weekly distance by run type,
+  weekly time in heart-rate zones, weekly training time by sport, and how many
+  runs of each type hit their purpose.
+* Every chart has a **Table** view. Light, dark or follow the system.
+* Click a run (in the table or a chart) for its verdict and checks, time in
+  zones, and heart rate / pace / power / elevation over time with a shared crosshair.
+
+Per-run streams sit in `data/dashboard/streams/` and load when you open a run.
+Code: `runlab/dashboard/build.py` (data) and `template.html` (the page).
+
 ## Design rules
 
 * **Idempotent** by `activity_id`: running sync twice changes nothing.
@@ -157,5 +179,7 @@ runlab/
   analysis/runner.py        `analyze`: which runs need work, storing results
   analysis/zones.py         heart-rate zones: Garmin profile, config override, history
   analysis/assess.py        run type, verdict checks, EF baseline
+  dashboard/build.py        dashboard data export and stream files
+  dashboard/template.html   the dashboard page (vanilla JS + SVG, no dependencies)
 tests/                      synthetic FIT builder, fake APIs, parser/sync/analysis tests
 ```

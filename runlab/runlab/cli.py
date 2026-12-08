@@ -1,4 +1,4 @@
-"""Command line: runlab [--config PATH] {sync, reparse, analyze, runs, zones, status, show}."""
+"""Command line: runlab [--config PATH] {sync, reparse, analyze, runs, zones, dashboard, status, show}."""
 from __future__ import annotations
 
 import argparse
@@ -11,6 +11,7 @@ from pathlib import Path
 from .analysis.runner import AnalyzeResult, analyze, flags_of, run_table
 from .analysis.zones import ZoneResolver, parse_garmin_zones, save_garmin_zones
 from .config import Config, ConfigError, load_config
+from .dashboard import build_dashboard
 from .ingest.fetchers import FolderFetcher
 from .store import db
 from .store.files import FileStore
@@ -69,7 +70,26 @@ def cmd_sync(cfg: Config, args) -> int:
     _refresh_zones(cfg, fetcher)
     if not args.no_analyze:
         code = max(code, _report_analyze(analyze(cfg)))
+        _rebuild_dashboard(cfg)
     return code
+
+
+def _rebuild_dashboard(cfg: Config) -> None:
+    """Keep the dashboard current after sync/analyze. Never fails the command."""
+    try:
+        path = build_dashboard(cfg)
+        print(f"dashboard: {path}")
+    except Exception as exc:
+        print(f"warning: could not rebuild the dashboard: {exc}", file=sys.stderr)
+
+
+def cmd_dashboard(cfg: Config, args) -> int:
+    path = build_dashboard(cfg)
+    print(f"dashboard: {path}")
+    if not args.no_open:
+        import webbrowser
+        webbrowser.open(path.resolve().as_uri())
+    return 0
 
 
 def cmd_zones(cfg: Config, args) -> int:
@@ -106,7 +126,9 @@ def _report_analyze(result: AnalyzeResult) -> int:
 
 
 def cmd_analyze(cfg: Config, args) -> int:
-    return _report_analyze(analyze(cfg, args.ids or None, force=args.force, weather=not args.no_weather))
+    code = _report_analyze(analyze(cfg, args.ids or None, force=args.force, weather=not args.no_weather))
+    _rebuild_dashboard(cfg)
+    return code
 
 
 def _fmt(value, spec: str, width: int) -> str:
@@ -270,6 +292,10 @@ def build_parser() -> argparse.ArgumentParser:
     z = sub.add_parser("zones", help="heart-rate zones in use")
     z.add_argument("--refresh", action="store_true", help="read the zones from your Garmin profile now")
     z.set_defaults(func=cmd_zones)
+
+    d = sub.add_parser("dashboard", help="build the local HTML dashboard and open it")
+    d.add_argument("--no-open", action="store_true", help="only build it, don't open the browser")
+    d.set_defaults(func=cmd_dashboard)
 
     r = sub.add_parser("reparse", help="rebuild from archived FIT files")
     r.add_argument("ids", nargs="*", help="activity ids (default: all)")

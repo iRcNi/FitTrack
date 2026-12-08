@@ -22,5 +22,8 @@ runlab = "runlab.cli:main"
 [tool.setuptools.packages.find]
 include = ["runlab*"]
 
+[tool.setuptools.package-data]
+"runlab.dashboard" = ["template.html"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,861 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>runlab</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --text: #191919;
+  --text-2: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --ring: rgba(11, 11, 11, 0.10);
+  --hover: rgba(11, 11, 11, 0.04);
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s-other: #9c9c9c;
+  --z0: #d9d9d9; --z1: #84b9f3; --z2: #519ced; --z3: #2370cd; --z4: #1757ac; --z5: #0e3d7e;
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d; --na: #9c9c9c;
+  --good-text: #006c10;
+  --area: rgba(37, 125, 224, 0.10);
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --text: #efefef; --text-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --ring: rgba(255, 255, 255, 0.10); --hover: rgba(255, 255, 255, 0.05);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s-other: #6b6b6b;
+    --z0: #3a3a3a; --z1: #1757ac; --z2: #257de0; --z3: #519ced; --z4: #84b9f3; --z5: #b6d5f8;
+    --good-text: #53c556; --area: rgba(51, 140, 237, 0.12);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface: #191919; --text: #efefef; --text-2: #9c9c9c;
+  --grid: #303030; --axis: #474747; --ring: rgba(255, 255, 255, 0.10); --hover: rgba(255, 255, 255, 0.05);
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s-other: #6b6b6b;
+  --z0: #3a3a3a; --z1: #1757ac; --z2: #257de0; --z3: #519ced; --z4: #84b9f3; --z5: #b6d5f8;
+  --good-text: #53c556; --area: rgba(51, 140, 237, 0.12);
+}
+* { box-sizing: border-box; }
+html { background: var(--page); }
+body {
+  margin: 0; background: var(--page); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.wrap { max-width: 1200px; margin: 0 auto; padding: 20px 16px 48px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 16px; }
+header h1 { font-size: 22px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
+header .meta { color: var(--text-2); font-size: 13px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 20px; }
+.seg { display: inline-flex; background: var(--surface); border: 1px solid var(--ring); border-radius: 8px; padding: 2px; }
+.seg button {
+  font: inherit; font-size: 13px; color: var(--text-2); background: none; border: 0; border-radius: 6px;
+  padding: 5px 10px; cursor: pointer;
+}
+.seg button:hover { background: var(--hover); }
+.seg button[aria-pressed="true"] { color: var(--text); background: var(--page); font-weight: 600; box-shadow: 0 0 0 1px var(--ring); }
+.filters .label { color: var(--text-2); font-size: 13px; }
+.fgroup { display: inline-flex; align-items: center; gap: 8px; }
+.spacer { flex: 1; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.tile, .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; }
+.tile { padding: 14px 16px; }
+.tile .k { color: var(--text-2); font-size: 13px; }
+.tile .v { font-size: 26px; font-weight: 600; margin-top: 2px; white-space: nowrap; }
+.tile .v small { font-size: 14px; font-weight: 500; color: var(--text-2); margin-left: 4px; }
+.tile .d { min-height: 1.45em; }
+.tile .d { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+.tile .d.up { color: var(--good-text); }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px; margin-bottom: 16px; }
+.card { padding: 16px; min-width: 0; }
+.card h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.card .sub { color: var(--text-2); font-size: 12.5px; margin: 2px 0 10px; }
+.card-head { display: flex; gap: 12px; align-items: flex-start; }
+.card-head > div { flex: 1; min-width: 0; }
+.linkbtn { font: inherit; font-size: 12.5px; color: var(--text-2); background: none; border: 1px solid var(--ring); border-radius: 6px; padding: 3px 8px; cursor: pointer; white-space: nowrap; }
+.linkbtn:hover { background: var(--hover); color: var(--text); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--text-2); margin-bottom: 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.key-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.key-rect { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.key-line { width: 14px; height: 2px; border-radius: 1px; display: inline-block; }
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { fill: var(--text-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart .gridline { stroke: var(--grid); stroke-width: 1; shape-rendering: crispEdges; }
+.chart .baseline { stroke: var(--axis); stroke-width: 1; shape-rendering: crispEdges; }
+.chart .ref { stroke: var(--text-2); stroke-width: 1; opacity: 0.6; }
+.chart .crosshair { stroke: var(--text-2); stroke-width: 1; opacity: 0.5; pointer-events: none; }
+.chart .hit { fill: transparent; cursor: pointer; }
+.chart .mark:hover, .chart .mark.on { filter: brightness(1.12); }
+.empty { color: var(--text-2); font-size: 13px; padding: 28px 0; text-align: center; }
+.tip {
+  position: fixed; z-index: 10; pointer-events: none; background: var(--surface); color: var(--text);
+  border: 1px solid var(--ring); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,0.14);
+  padding: 8px 10px; font-size: 12.5px; min-width: 140px; max-width: 280px; display: none;
+}
+.tip .t { color: var(--text-2); margin-bottom: 4px; }
+.tip .row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.tip .row .n { color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; }
+.tip .row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { color: var(--text-2); font-weight: 500; font-size: 12px; position: sticky; top: 0; background: var(--surface); cursor: pointer; user-select: none; }
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--hover); }
+tbody tr.sel { background: var(--hover); box-shadow: inset 3px 0 0 var(--s1); }
+td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.scroll { overflow: auto; max-height: 520px; }
+.badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; }
+.badge i { width: 15px; height: 15px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-style: normal; font-size: 10px; font-weight: 700; color: #fff; }
+.badge.good i { background: var(--good); }
+.badge.ok i { background: var(--warning); color: #0b0b0b; }
+.badge.off i { background: var(--serious); color: #0b0b0b; }
+.badge.na i { background: var(--na); }
+.typechip { font-size: 12px; color: var(--text-2); }
+.typechip .tm { opacity: 0.8; }
+#detail { margin-top: 16px; }
+.detail-head { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; }
+.detail-head h2 { font-size: 18px; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 10px 0 14px; font-size: 13px; }
+.facts div span { color: var(--text-2); margin-right: 6px; }
+.checks { list-style: none; padding: 0; margin: 8px 0 14px; display: grid; gap: 6px; }
+.checks li { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
+.checks li .badge { min-width: 62px; }
+.checks li .badge.info i { background: var(--s1); }
+.segbar { display: flex; gap: 2px; height: 28px; margin: 6px 0 4px; }
+.segbar div { border-radius: 4px; display: flex; align-items: center; padding-left: 6px; font-size: 12px; color: #fff; overflow: hidden; white-space: nowrap; min-width: 0; }
+.segbar div.dark-ink { color: #0b0b0b; }
+.muted { color: var(--text-2); }
+.streams .chart + .chart { margin-top: 4px; }
+.small { font-size: 12px; }
+@media (max-width: 640px) {
+  .tile .v { font-size: 22px; }
+  .hide-sm { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>runlab</h1>
+    <div class="meta" id="meta"></div>
+  </header>
+
+  <div class="filters" role="toolbar" aria-label="Filters">
+    <span class="fgroup"><span class="label">Period</span>
+    <div class="seg" id="f-range">
+      <button data-v="28">4 weeks</button><button data-v="84">12 weeks</button>
+      <button data-v="365">1 year</button><button data-v="all">All</button>
+    </div></span>
+    <span class="fgroup"><span class="label">Runs</span>
+    <div class="seg" id="f-where">
+      <button data-v="all">All</button><button data-v="outdoor">Outdoor</button><button data-v="treadmill">Treadmill</button>
+    </div></span>
+    <span class="spacer"></span>
+    <div class="seg" id="f-theme" aria-label="Theme">
+      <button data-v="auto">Auto</button><button data-v="light">Light</button><button data-v="dark">Dark</button>
+    </div>
+  </div>
+
+  <section class="tiles" id="tiles" aria-label="Summary"></section>
+
+  <div class="grid2">
+    <section class="card" id="c-ef"></section>
+    <section class="card" id="c-dec"></section>
+  </div>
+  <div class="grid2">
+    <section class="card" id="c-km"></section>
+    <section class="card" id="c-zones"></section>
+  </div>
+  <div class="grid2">
+    <section class="card" id="c-sport"></section>
+    <section class="card" id="c-verdicts"></section>
+  </div>
+
+  <section class="card" id="c-runs">
+    <div class="card-head"><div><h2>Runs</h2><div class="sub">Click a run for its heart rate, pace and power, and why it got its verdict.</div></div></div>
+    <div class="scroll"><table id="runs-table"></table></div>
+  </section>
+
+  <section class="card" id="detail" hidden></section>
+</div>
+<div class="tip" id="tip" role="status"></div>
+
+<script>
+"use strict";
+const DATA = /*__RUNLAB_DATA__*/null;
+
+// ------------------------------------------------------------------ helpers
+const $ = (s, el = document) => el.querySelector(s);
+const SVGNS = "http://www.w3.org/2000/svg";
+function el(tag, attrs = {}, parent) {
+  const n = tag.startsWith("svg:") ? document.createElementNS(SVGNS, tag.slice(4)) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "text") n.textContent = v;
+    else if (k === "cls") n.setAttribute("class", v);
+    else n.setAttribute(k, v);
+  }
+  if (parent) parent.appendChild(n);
+  return n;
+}
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const fmt = (v, d = 0) => v === null || v === undefined || Number.isNaN(v) ? "–" : Number(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+const pace = sPerKm => { if (!sPerKm) return "–"; const s = Math.round(sPerKm); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const paceOf = r => r.speed ? 1000 / r.speed : null;
+const hms = s => { if (!s) return "–"; s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m} min`; };
+const dateOf = r => new Date(r.start);
+const dayLabel = d => d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+const fullDate = r => new Date(r.local.replace(" ", "T")).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const DAY = 86400000;
+const GROUPS = [
+  { key: "aerobic", label: "Easy, recovery, long", types: ["easy", "recovery", "long"], color: "--s1" },
+  { key: "quality", label: "Tempo, threshold", types: ["tempo", "threshold"], color: "--s2" },
+  { key: "hard", label: "Intervals, race", types: ["intervals", "race"], color: "--s3" },
+  { key: "other", label: "Unclassified", types: ["unknown"], color: "--s-other" },
+];
+const groupOf = t => GROUPS.find(g => g.types.includes(t)) || GROUPS[3];
+const ZONES = [
+  { label: "Below Z1", color: "--z0" }, { label: "Z1 recovery", color: "--z1" }, { label: "Z2 easy", color: "--z2" },
+  { label: "Z3 tempo", color: "--z3" }, { label: "Z4 threshold", color: "--z4" }, { label: "Z5 max", color: "--z5" },
+];
+const VERDICT = {
+  good: { label: "On target", icon: "✓", cls: "good" },
+  ok: { label: "Partly", icon: "!", cls: "ok" },
+  off: { label: "Missed", icon: "✕", cls: "off" },
+  "n/a": { label: "No verdict", icon: "–", cls: "na" },
+  info: { label: "Info", icon: "i", cls: "info" },
+};
+function badge(v, parent) {
+  const meta = VERDICT[v] || VERDICT["n/a"];
+  const b = el("span", { cls: `badge ${meta.cls}` }, parent);
+  el("i", { text: meta.icon, "aria-hidden": "true" }, b);
+  el("span", { text: meta.label }, b);
+  return b;
+}
+function mondayOf(d) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  return x;
+}
+
+// ------------------------------------------------------------------ state
+const store = (() => { try { return window.localStorage; } catch { return null; } })();
+const saved = k => { try { return store && store.getItem("runlab." + k); } catch { return null; } };
+const save = (k, v) => { try { store && store.setItem("runlab." + k, v); } catch { /* private mode */ } };
+const state = { range: saved("range") || "84", where: saved("where") || "all", theme: saved("theme") || "auto", sel: null, sort: { key: "start", dir: -1 } };
+
+const isDark = () => state.theme === "dark" || (state.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+function applyTheme() {
+  if (state.theme === "auto") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", state.theme);
+}
+
+function filtered() {
+  const runs = DATA.runs.filter(r => state.where === "all" || (state.where === "treadmill") === r.treadmill);
+  if (state.range === "all") return runs;
+  const end = DATA.runs.length ? Math.max(Date.now(), ...DATA.runs.map(r => +dateOf(r))) : Date.now();
+  return runs.filter(r => +dateOf(r) >= end - state.range * DAY);
+}
+function domain(runs) {
+  const now = Date.now();
+  if (state.range !== "all") return [now - state.range * DAY, now];
+  if (!runs.length) return [now - 28 * DAY, now];
+  const lo = Math.min(...runs.map(r => +dateOf(r))), hi = Math.max(now, ...runs.map(r => +dateOf(r)));
+  return [lo - 3 * DAY, hi + DAY];
+}
+
+// ------------------------------------------------------------------ tooltip
+const tip = $("#tip");
+function showTip(evt, title, rows) {
+  tip.replaceChildren();
+  el("div", { cls: "t", text: title }, tip);
+  for (const r of rows) {
+    const row = el("div", { cls: "row" }, tip);
+    const n = el("span", { cls: "n" }, row);
+    if (r.color) el("span", { cls: r.key === "rect" ? "key-rect" : r.key === "dot" ? "key-dot" : "key-line", style: `background:${r.color}` }, n);
+    n.appendChild(document.createTextNode(r.name));
+    el("b", { text: r.value }, row);
+  }
+  tip.style.display = "block";
+  moveTip(evt);
+}
+function moveTip(evt) {
+  const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = (evt.clientX ?? 0) + pad, y = (evt.clientY ?? 0) + pad;
+  if (evt.target && evt.clientX === undefined) {
+    const b = evt.target.getBoundingClientRect(); x = b.right + pad; y = b.top;
+  }
+  if (x + w > innerWidth - 8) x = (evt.clientX ?? x) - w - pad;
+  if (y + h > innerHeight - 8) y = innerHeight - h - 8;
+  tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px";
+}
+const hideTip = () => { tip.style.display = "none"; };
+
+// ------------------------------------------------------------------ scales & axes
+const lin = (d0, d1, r0, r1) => v => d1 === d0 ? (r0 + r1) / 2 : r0 + (v - d0) * (r1 - r0) / (d1 - d0);
+function niceTicks(lo, hi, n = 4) {
+  if (!(hi > lo)) { hi = lo + 1; }
+  const step0 = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= step0) || 10 * mag;
+  const ticks = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) ticks.push(+v.toFixed(10));
+  return { ticks, lo: Math.min(lo, ticks[0] ?? lo), hi: Math.max(hi, ticks[ticks.length - 1] ?? hi), step };
+}
+function timeTicks(d0, d1, width) {
+  const span = d1 - d0, maxTicks = Math.max(2, Math.floor(width / 80));
+  const steps = [1, 2, 7, 14, 28, 61, 91, 182, 365].map(d => d * DAY);
+  const step = steps.find(s => span / s <= maxTicks) || 365 * DAY;
+  const out = [];
+  let t = new Date(d0); t.setHours(0, 0, 0, 0);
+  if (step >= 28 * DAY) { t.setDate(1); }
+  else if (step >= 7 * DAY) { t = mondayOf(t); }
+  while (+t <= d1) {
+    if (+t >= d0) out.push(+t);
+    if (step >= 28 * DAY) t.setMonth(t.getMonth() + Math.round(step / (30.4 * DAY)));
+    else t = new Date(+t + step);
+  }
+  const fmtT = step >= 182 * DAY ? { month: "short", year: "numeric" } : step >= 28 * DAY ? { month: "short" } : { day: "numeric", month: "short" };
+  return out.map(v => ({ v, label: new Date(v).toLocaleDateString(undefined, fmtT) }));
+}
+
+function frame(container, height, opts = {}) {
+  container.replaceChildren();
+  const width = Math.max(260, container.clientWidth || 600);
+  const m = { t: 10, r: 14, b: opts.noX ? 6 : 26, l: opts.left ?? 44 };
+  const svg = el("svg:svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img", "aria-label": opts.label || "" }, container);
+  return { svg, width, height, m, iw: width - m.l - m.r, ih: height - m.t - m.b };
+}
+function yAxis(f, y, ticks, format) {
+  for (const t of ticks) {
+    const yy = Math.round(y(t)) + 0.5;
+    el("svg:line", { cls: "gridline", x1: f.m.l, x2: f.width - f.m.r, y1: yy, y2: yy }, f.svg);
+    el("svg:text", { x: f.m.l - 8, y: yy + 3.5, "text-anchor": "end", text: format(t) }, f.svg);
+  }
+}
+function xTimeAxis(f, x, d0, d1) {
+  const yb = f.height - f.m.b + 0.5;
+  el("svg:line", { cls: "baseline", x1: f.m.l, x2: f.width - f.m.r, y1: yb, y2: yb }, f.svg);
+  for (const t of timeTicks(d0, d1, f.iw)) {
+    el("svg:text", { x: x(t.v), y: yb + 15, "text-anchor": "middle", text: t.label }, f.svg);
+  }
+}
+
+// ------------------------------------------------------------------ chart: runs over time (dots)
+function dotChart(container, { series, height = 220, yFormat, yLabel, ref, d0, d1, rolling, onPick, minSpan = 0.1 }) {
+  const all = series.flatMap(s => s.points);
+  if (!all.length) { container.replaceChildren(el("div", { cls: "empty", text: "No runs with this measure in the selected period." })); return; }
+  const f = frame(container, height, { label: yLabel });
+  let lo = Math.min(...all.map(p => p.y)), hi = Math.max(...all.map(p => p.y));
+  if (ref !== undefined) { lo = Math.min(lo, ref.y); hi = Math.max(hi, ref.y); }
+  if (hi - lo < minSpan) { const c = (hi + lo) / 2; lo = c - minSpan / 2; hi = c + minSpan / 2; }
+  const pad = (hi - lo) * 0.12; const nt = niceTicks(lo - pad, hi + pad, 4);
+  const x = lin(d0, d1, f.m.l, f.width - f.m.r), y = lin(nt.lo, nt.hi, f.height - f.m.b, f.m.t);
+  yAxis(f, y, nt.ticks, yFormat);
+  xTimeAxis(f, x, d0, d1);
+  if (ref !== undefined) {
+    const yy = Math.round(y(ref.y)) + 0.5;
+    el("svg:line", { cls: "ref", x1: f.m.l, x2: f.width - f.m.r, y1: yy, y2: yy }, f.svg);
+    el("svg:text", { x: f.width - f.m.r, y: yy - 5, "text-anchor": "end", text: ref.label }, f.svg);
+  }
+  if (rolling && rolling.points.length >= 2) {
+    const d = rolling.points.map((p, i) => `${i ? "L" : "M"}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join("");
+    el("svg:path", { d, fill: "none", stroke: css(rolling.color), "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", opacity: 0.55 }, f.svg);
+  }
+  const surface = css("--surface");
+  const marks = [];
+  for (const s of series) {
+    for (const p of s.points) {
+      const cx = x(p.x), cy = y(p.y);
+      const dot = el("svg:circle", { cls: "mark", cx, cy, r: 4.5, fill: s.hollow ? surface : css(s.color), stroke: s.hollow ? css(s.color) : surface, "stroke-width": 2 }, f.svg);
+      marks.push({ cx, cy, p, s, dot });
+    }
+  }
+  // nearest-point hover layer
+  const hit = el("svg:rect", { cls: "hit", x: f.m.l, y: f.m.t, width: f.iw, height: f.ih, tabindex: 0, "aria-label": `${yLabel}: use arrow keys to step through runs` }, f.svg);
+  let focusIdx = -1, current = null;
+  const sorted = [...marks].sort((a, b) => a.cx - b.cx);
+  const highlight = (mk, evt) => {
+    if (current) current.dot.classList.remove("on");
+    current = mk;
+    if (!mk) { hideTip(); return; }
+    mk.dot.classList.add("on");
+    const r = mk.p.run;
+    showTip(evt, `${fullDate(r)} · ${r.name}`, [
+      { name: mk.s.name, value: yFormat(mk.p.y, true), color: css(mk.s.color), key: "dot" },
+      ...mk.p.extra.map(e => ({ name: e[0], value: e[1] })),
+    ]);
+  };
+  hit.addEventListener("pointermove", evt => {
+    const b = f.svg.getBoundingClientRect(), sx = f.width / b.width;
+    const px = (evt.clientX - b.left) * sx, py = (evt.clientY - b.top) * sx;
+    let best = null, bd = Infinity;
+    for (const mk of marks) { const d = Math.hypot(mk.cx - px, mk.cy - py); if (d < bd) { bd = d; best = mk; } }
+    highlight(bd <= 40 ? best : null, evt);
+  });
+  hit.addEventListener("pointerleave", () => highlight(null));
+  hit.addEventListener("click", () => { if (current && onPick) onPick(current.p.run.id); });
+  hit.addEventListener("keydown", evt => {
+    if (evt.key === "ArrowRight" || evt.key === "ArrowLeft") {
+      focusIdx = Math.max(0, Math.min(sorted.length - 1, focusIdx + (evt.key === "ArrowRight" ? 1 : -1)));
+      highlight(sorted[focusIdx], { target: sorted[focusIdx].dot });
+      evt.preventDefault();
+    } else if (evt.key === "Enter" && current && onPick) onPick(current.p.run.id);
+  });
+  hit.addEventListener("blur", () => highlight(null));
+}
+
+// ------------------------------------------------------------------ chart: weekly stacked columns
+function columnChart(container, { weeks, series, height = 220, yFormat, unit, onPick }) {
+  const totals = weeks.map(w => series.reduce((a, s) => a + (w.values[s.key] || 0), 0));
+  if (!weeks.length || Math.max(0, ...totals) <= 0) { container.replaceChildren(el("div", { cls: "empty", text: "Nothing recorded in the selected period." })); return; }
+  const f = frame(container, height, { label: unit });
+  const nt = niceTicks(0, Math.max(...totals), 4);
+  const y = lin(0, nt.hi, f.height - f.m.b, f.m.t);
+  yAxis(f, y, nt.ticks, yFormat);
+  const band = f.iw / weeks.length, bw = Math.max(3, Math.min(24, band * 0.62));
+  const yb = f.height - f.m.b + 0.5;
+  el("svg:line", { cls: "baseline", x1: f.m.l, x2: f.width - f.m.r, y1: yb, y2: yb }, f.svg);
+  const every = Math.max(1, Math.ceil(weeks.length / Math.max(2, Math.floor(f.iw / 70))));
+  const surface = css("--surface");
+  weeks.forEach((w, i) => {
+    const cx = f.m.l + band * (i + 0.5);
+    if (i % every === 0) el("svg:text", { x: cx, y: yb + 15, "text-anchor": "middle", text: dayLabel(w.start) }, f.svg);
+    let acc = 0;
+    const segs = series.filter(s => (w.values[s.key] || 0) > 0);
+    segs.forEach((s, j) => {
+      const v = w.values[s.key];
+      const y0 = y(acc), y1 = y(acc + v); acc += v;
+      const top = j === segs.length - 1;
+      const h = Math.max(1, y0 - y1 - (j > 0 ? 2 : 0));
+      const yTop = y1, x0 = cx - bw / 2, r = top ? Math.min(4, h, bw / 2) : 0;
+      const d = `M${x0},${yTop + h}V${yTop + r}${r ? `Q${x0},${yTop} ${x0 + r},${yTop}` : ""}H${x0 + bw - r}${r ? `Q${x0 + bw},${yTop} ${x0 + bw},${yTop + r}` : ""}V${yTop + h}Z`;
+      el("svg:path", { cls: "mark", d, fill: css(s.color) }, f.svg);
+    });
+    const hit = el("svg:rect", { cls: "hit", x: cx - band / 2, y: f.m.t, width: band, height: f.ih, tabindex: 0, "aria-label": `Week of ${dayLabel(w.start)}` }, f.svg);
+    const show = evt => showTip(evt, `Week of ${dayLabel(w.start)}`, [
+      { name: "Total", value: yFormat(totals[i], true) },
+      ...series.filter(s => w.values[s.key]).map(s => ({ name: s.label, value: yFormat(w.values[s.key], true), color: css(s.color), key: "rect" })),
+    ]);
+    hit.addEventListener("pointermove", show); hit.addEventListener("focus", show);
+    hit.addEventListener("pointerleave", hideTip); hit.addEventListener("blur", hideTip);
+    if (onPick) hit.addEventListener("click", () => onPick(w));
+  });
+  void surface;
+}
+
+function weeksBetween(d0, d1) {
+  const out = []; let w = mondayOf(new Date(d0));
+  while (+w <= d1) { out.push({ start: new Date(w), values: {}, runs: [] }); w = new Date(w.getFullYear(), w.getMonth(), w.getDate() + 7); }
+  return out;
+}
+function weekIndex(weeks, d) { const m = +mondayOf(d); return weeks.findIndex(w => +w.start === m); }
+
+// ------------------------------------------------------------------ cards
+function card(id, title, sub, legend, tableRows) {
+  const c = document.getElementById(id);
+  c.replaceChildren();
+  const head = el("div", { cls: "card-head" }, c);
+  const t = el("div", {}, head);
+  el("h2", { text: title }, t);
+  el("div", { cls: "sub", text: sub }, t);
+  let showTable = false;
+  const btn = el("button", { cls: "linkbtn", type: "button", text: "Table", "aria-pressed": "false" }, head);
+  if (legend && legend.length) {
+    const lg = el("div", { cls: "legend" }, c);
+    for (const l of legend) { const s = el("span", {}, lg); el("span", { cls: l.key, style: l.style }, s); s.appendChild(document.createTextNode(l.label)); }
+  }
+  const body = el("div", { cls: "chart" }, c);
+  const tbl = el("div", { cls: "scroll", hidden: true }, c);
+  btn.addEventListener("click", () => {
+    showTable = !showTable; btn.setAttribute("aria-pressed", String(showTable));
+    btn.textContent = showTable ? "Chart" : "Table";
+    body.hidden = showTable; tbl.hidden = !showTable;
+    if (showTable) renderTable(tbl, tableRows());
+  });
+  return body;
+}
+function renderTable(container, { head, rows }) {
+  container.replaceChildren();
+  if (!rows.length) { el("div", { cls: "empty", text: "No data in the selected period." }, container); return; }
+  const t = el("table", {}, container), thead = el("thead", {}, t), tr = el("tr", {}, thead);
+  head.forEach(h => el("th", { cls: h.num ? "num" : "", text: h.label }, tr));
+  const tb = el("tbody", {}, t);
+  rows.forEach(r => { const row = el("tr", {}, tb); r.forEach((v, i) => el("td", { cls: head[i].num ? "num" : "", text: v }, row)); });
+}
+
+// ------------------------------------------------------------------ render all
+function render() {
+  const runs = filtered();
+  const [d0, d1] = domain(runs);
+  renderMeta(); renderTiles(runs, d0, d1);
+  renderEf(runs, d0, d1); renderDec(runs, d0, d1);
+  renderWeekly(runs, d0, d1); renderSport(d0, d1); renderVerdicts(runs);
+  renderRuns(runs);
+  if (state.sel) renderDetail(state.sel);
+}
+
+function renderMeta() {
+  const n = DATA.runs.length;
+  const last = DATA.last_sync ? new Date(DATA.last_sync).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "never";
+  const first = n ? fullDate(DATA.runs[0]) : null;
+  $("#meta").textContent = `${n} runs${first ? ` since ${first}` : ""} · last sync ${last}` + (DATA.zones.describe ? ` · zones ${DATA.zones.describe}` : "");
+}
+
+function renderTiles(runs, d0, d1) {
+  const box = $("#tiles"); box.replaceChildren();
+  const span = d1 - d0;
+  const prev = state.range === "all" ? [] : DATA.runs.filter(r => (state.where === "all" || (state.where === "treadmill") === r.treadmill) && +dateOf(r) >= d0 - span && +dateOf(r) < d0);
+  const km = rs => rs.reduce((a, r) => a + (r.km || 0), 0);
+  const secs = rs => rs.reduce((a, r) => a + (r.moving_s || 0), 0);
+  const efOf = rs => { const v = rs.filter(r => !r.treadmill && r.ef_power).map(r => r.ef_power).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
+  const onTarget = rs => { const v = rs.filter(r => ["good", "ok", "off"].includes(r.verdict)); return v.length ? v.filter(r => r.verdict === "good").length / v.length : null; };
+  const others = DATA.other.filter(o => +new Date(o.start) >= d0 && +new Date(o.start) <= d1).length;
+  const tiles = [
+    { k: "Runs", v: fmt(runs.length), cur: runs.length, prv: prev.length },
+    { k: "Distance", v: fmt(km(runs), 1), u: "km", cur: km(runs), prv: km(prev) },
+    { k: "Running time", v: hms(secs(runs)), cur: secs(runs), prv: secs(prev) },
+    { k: "Median EF, outdoor", v: efOf(runs) ? fmt(efOf(runs), 3) : "–", u: efOf(runs) ? "W/bpm" : "", cur: efOf(runs), prv: efOf(prev), pct: true },
+    { k: "Runs on target", v: onTarget(runs) === null ? "–" : fmt(onTarget(runs) * 100), u: onTarget(runs) === null ? "" : "%", cur: null, note: "of runs with a verdict" },
+    { k: "Other sessions", v: fmt(others), cur: null, note: "strength, swims and more" },
+  ];
+  for (const t of tiles) {
+    const d = el("div", { cls: "tile" }, box);
+    el("div", { cls: "k", text: t.k }, d);
+    const val = el("div", { cls: "v", text: t.v }, d);
+    if (t.u) el("small", { text: t.u }, val);
+    let delta = t.note || "";
+    let cls = "d";
+    if (t.cur !== null && t.cur !== undefined && t.prv && state.range !== "all") {
+      const ch = (t.cur - t.prv) / t.prv * 100;
+      delta = `${ch >= 0 ? "▲" : "▼"} ${fmt(Math.abs(ch))} % vs previous ${state.range / 7} weeks`;
+      if (t.pct && ch > 0) cls += " up";
+    } else if (!delta && state.range !== "all" && t.cur !== null && t.cur !== undefined) delta = "no earlier data to compare";
+    el("div", { cls, text: delta }, d);
+  }
+}
+
+const pickRun = id => { state.sel = id; renderRuns(filtered()); renderDetail(id); document.getElementById("detail").scrollIntoView({ behavior: "smooth", block: "start" }); };
+
+function rollingMedian(points, n = 5) {
+  const out = [];
+  for (let i = 0; i < points.length; i++) {
+    const win = points.slice(Math.max(0, i - n + 1), i + 1).map(p => p.y).sort((a, b) => a - b);
+    if (win.length >= Math.min(3, n)) out.push({ x: points[i].x, y: win[Math.floor(win.length / 2)] });
+  }
+  return out;
+}
+
+function renderEf(runs, d0, d1) {
+  const usePower = runs.some(r => r.ef_power);
+  const key = usePower ? "ef_power" : "ef";
+  const unit = usePower ? "W/bpm" : "m/min per bpm";
+  const pt = r => ({ x: +dateOf(r), y: r[key], run: r, extra: [
+    ["Type", r.type], ["Pace", pace(paceOf(r)) + " /km"], ["Avg HR", fmt(r.hr) + " bpm"],
+    ["Dew point", r.weather ? fmt(r.weather.dew) + " °C" : "indoors"],
+    ["vs usual", r.ef_delta === null ? "–" : `${r.ef_delta > 0 ? "+" : ""}${fmt(r.ef_delta, 1)} %`],
+  ] });
+  const outdoor = runs.filter(r => !r.treadmill && r[key]).map(pt);
+  const tm = runs.filter(r => r.treadmill && r[key]).map(pt);
+  const series = [];
+  if (outdoor.length) series.push({ name: "Outdoor", color: "--s1", points: outdoor });
+  if (tm.length) series.push({ name: "Treadmill", color: "--s2", points: tm, hollow: true });
+  const legend = series.map(s => ({ key: "key-dot", style: s.hollow ? `border:2px solid var(${s.color});width:9px;height:9px` : `background:var(${s.color})`, label: s.name }));
+  if (outdoor.length >= 3) legend.push({ key: "key-line", style: "background:var(--s1);opacity:.55", label: "Outdoor, median of last 5" });
+  const body = card("c-ef", "Aerobic efficiency", `Output per heartbeat after the warm-up (${unit}). Higher is fitter. Treadmill speed comes from the wrist, so it's kept separate.`, legend,
+    () => ({ head: [{ label: "Date" }, { label: "Run" }, { label: "Where" }, { label: `EF (${unit})`, num: true }, { label: "Dew °C", num: true }],
+      rows: [...outdoor, ...tm].sort((a, b) => b.x - a.x).map(p => [fullDate(p.run), p.run.name, p.run.treadmill ? "treadmill" : "outdoor", fmt(p.y, 3), p.run.weather ? fmt(p.run.weather.dew) : "–"]) }));
+  dotChart(body, { series, d0, d1, yLabel: "Efficiency factor", yFormat: (v, tipFmt) => tipFmt ? `${fmt(v, 3)} ${unit}` : fmt(v, 2),
+    rolling: outdoor.length >= 3 ? { color: "--s1", points: rollingMedian(outdoor) } : null, onPick: pickRun, minSpan: usePower ? 0.1 : 0.05 });
+}
+
+function renderDec(runs, d0, d1) {
+  const pts = (cond, name, color, hollow) => {
+    const p = runs.filter(r => cond(r) && (r.dec_power ?? r.dec) !== null).map(r => ({ x: +dateOf(r), y: r.dec_power ?? r.dec, run: r, extra: [
+      ["Type", r.type], ["Moving time", hms(r.moving_s)], ["HR drift", r.hr_drift === null ? "–" : `${r.hr_drift > 0 ? "+" : ""}${fmt(r.hr_drift, 1)} bpm`],
+      ["Dew point", r.weather ? fmt(r.weather.dew) + " °C" : "indoors"],
+    ] }));
+    return p.length ? [{ name, color, points: p, hollow }] : [];
+  };
+  const series = [...pts(r => !r.treadmill, "Outdoor", "--s1"), ...pts(r => r.treadmill, "Treadmill", "--s2", true)];
+  const legend = series.map(s => ({ key: "key-dot", style: s.hollow ? `border:2px solid var(${s.color});width:9px;height:9px` : `background:var(${s.color})`, label: s.name }));
+  const body = card("c-dec", "Aerobic decoupling", "How much output per heartbeat fades from the first to the second half (power:HR, else pace:HR). Under 5 % means the aerobic base held. Runs need 20 min after the warm-up.", legend,
+    () => ({ head: [{ label: "Date" }, { label: "Run" }, { label: "Type" }, { label: "Decoupling %", num: true }, { label: "Dew °C", num: true }],
+      rows: series.flatMap(s => s.points).sort((a, b) => b.x - a.x).map(p => [fullDate(p.run), p.run.name, p.run.type, fmt(p.y, 1), p.run.weather ? fmt(p.run.weather.dew) : "–"]) }));
+  dotChart(body, { series, d0, d1, yLabel: "Decoupling", yFormat: (v, t) => t ? `${fmt(v, 1)} %` : `${fmt(v)} %`, ref: { y: 5, label: "5 % steady limit" }, onPick: pickRun, minSpan: 4 });
+}
+
+function renderWeekly(runs, d0, d1) {
+  const weeks = weeksBetween(d0, d1);
+  const zoneWeeks = weeksBetween(d0, d1);
+  for (const r of runs) {
+    const i = weekIndex(weeks, dateOf(r)); if (i < 0) continue;
+    const g = groupOf(r.type).key;
+    weeks[i].values[g] = (weeks[i].values[g] || 0) + (r.km || 0);
+    if (r.tiz && r.tiz.seconds) r.tiz.shares.forEach((s, z) => { zoneWeeks[i].values["z" + z] = (zoneWeeks[i].values["z" + z] || 0) + s * r.tiz.seconds / 60; });
+  }
+  const gSeries = GROUPS.filter(g => weeks.some(w => w.values[g.key])).map(g => ({ key: g.key, label: g.label, color: g.color }));
+  const kmBody = card("c-km", "Weekly distance", "Kilometres per week by run type.",
+    gSeries.map(s => ({ key: "key-rect", style: `background:var(${s.color})`, label: s.label })),
+    () => ({ head: [{ label: "Week of" }, ...gSeries.map(s => ({ label: s.label, num: true })), { label: "Total km", num: true }],
+      rows: weeks.filter(w => Object.keys(w.values).length).reverse().map(w => [dayLabel(w.start), ...gSeries.map(s => fmt(w.values[s.key] || 0, 1)), fmt(gSeries.reduce((a, s) => a + (w.values[s.key] || 0), 0), 1)]) }));
+  columnChart(kmBody, { weeks, series: gSeries, yFormat: (v, t) => t ? `${fmt(v, 1)} km` : fmt(v), unit: "km" });
+
+  const zSeries = ZONES.map((z, i) => ({ key: "z" + i, label: z.label, color: z.color }));
+  const floors = DATA.zones.latest ? DATA.zones.sets[DATA.zones.latest] : null;
+  const zBody = card("c-zones", "Weekly time in heart-rate zones",
+    floors ? `Minutes per week after the warm-up. Zones from ${DATA.zones.latest.startsWith("garmin") ? "your Garmin profile" : "config.toml"}: Z2 from ${floors[1]}, Z3 from ${floors[2]}, Z4 from ${floors[3]} bpm.` : "No heart-rate zones yet: run `runlab zones --refresh`.",
+    zSeries.map(s => ({ key: "key-rect", style: `background:var(${s.color})`, label: s.label })),
+    () => ({ head: [{ label: "Week of" }, ...zSeries.map(s => ({ label: s.label, num: true }))],
+      rows: zoneWeeks.filter(w => Object.keys(w.values).length).reverse().map(w => [dayLabel(w.start), ...zSeries.map(s => fmt(w.values[s.key] || 0))]) }));
+  columnChart(zBody, { weeks: zoneWeeks, series: zSeries, yFormat: (v, t) => t ? `${fmt(v)} min` : fmt(v), unit: "minutes" });
+}
+
+function renderSport(d0, d1) {
+  const weeks = weeksBetween(d0, d1);
+  const label = s => s === "training" ? "Strength & gym" : s.charAt(0).toUpperCase() + s.slice(1);
+  for (const r of DATA.runs) { const i = weekIndex(weeks, dateOf(r)); if (i >= 0) weeks[i].values.running = (weeks[i].values.running || 0) + (r.moving_s || 0) / 60; }
+  const counts = {};
+  for (const o of DATA.other) {
+    const i = weekIndex(weeks, new Date(o.start)); if (i < 0) continue;
+    counts[o.sport] = (counts[o.sport] || 0) + o.minutes;
+    weeks[i].values[o.sport] = (weeks[i].values[o.sport] || 0) + o.minutes;
+  }
+  const top = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+  const series = [{ key: "running", label: "Running", color: "--s1" }];
+  top.slice(0, 2).forEach((s, i) => series.push({ key: s, label: label(s), color: i ? "--s3" : "--s2" }));
+  if (top.length > 2) {
+    for (const w of weeks) for (const s of top.slice(2)) if (w.values[s]) { w.values.other = (w.values.other || 0) + w.values[s]; }
+    series.push({ key: "other", label: "Other", color: "--s-other" });
+  }
+  const used = series.filter(s => weeks.some(w => w.values[s.key]));
+  const body = card("c-sport", "Weekly training time by sport", "Minutes per week across everything the watch recorded (all runs, regardless of the Runs filter).",
+    used.map(s => ({ key: "key-rect", style: `background:var(${s.color})`, label: s.label })),
+    () => ({ head: [{ label: "Week of" }, ...used.map(s => ({ label: s.label, num: true }))],
+      rows: weeks.filter(w => Object.keys(w.values).length).reverse().map(w => [dayLabel(w.start), ...used.map(s => fmt(w.values[s.key] || 0))]) }));
+  columnChart(body, { weeks, series: used, yFormat: (v, t) => t ? `${fmt(v)} min` : fmt(v), unit: "minutes" });
+}
+
+function renderVerdicts(runs) {
+  const c = document.getElementById("c-verdicts"); c.replaceChildren();
+  const head = el("div", { cls: "card-head" }, c), t = el("div", {}, head);
+  el("h2", { text: "Did the runs do their job?" }, t);
+  el("div", { cls: "sub", text: "Verdicts by run type for the selected period. Each run type has a purpose; runlab checks it against time in zones and decoupling." }, t);
+  const types = ["recovery", "easy", "long", "tempo", "threshold", "intervals", "race", "unknown"].filter(ty => runs.some(r => r.type === ty));
+  if (!types.length) { el("div", { cls: "empty", text: "No runs in the selected period." }, c); return; }
+  const tbl = el("table", {}, el("div", { cls: "scroll" }, c)), tr = el("tr", {}, el("thead", {}, tbl));
+  ["Type", "Runs", "On target", "Partly", "Missed", "Most common issue"].forEach((h, i) => el("th", { cls: i && i < 5 ? "num" : "", text: h }, tr));
+  const tb = el("tbody", {}, tbl);
+  for (const ty of types) {
+    const rs = runs.filter(r => r.type === ty);
+    const n = v => rs.filter(r => r.verdict === v).length;
+    const issues = {};
+    rs.forEach(r => r.checks.filter(ch => ch.status === "off" || ch.status === "ok").forEach(ch => { issues[ch.name] = (issues[ch.name] || 0) + 1; }));
+    const top = Object.entries(issues).sort((a, b) => b[1] - a[1])[0];
+    const row = el("tr", {}, tb);
+    row.style.cursor = "default";
+    el("td", { text: ty }, row);
+    [rs.length, n("good"), n("ok"), n("off")].forEach(v => el("td", { cls: "num", text: fmt(v) }, row));
+    el("td", { cls: "muted", text: top ? `${top[0]} (${top[1]} of ${rs.length})` : ty === "race" ? "races get no verdict" : "–" }, row);
+  }
+}
+
+const COLS = [
+  { key: "start", label: "Date", get: r => r.start, show: r => fullDate(r) },
+  { key: "name", label: "Run", get: r => r.name, show: r => r.name, cls: "name" },
+  { key: "type", label: "Type", get: r => r.type },
+  { key: "verdict", label: "Verdict", get: r => ({ good: 0, ok: 1, off: 2 }[r.verdict] ?? 3) },
+  { key: "km", label: "km", num: true, get: r => r.km, show: r => fmt(r.km, 1) },
+  { key: "pace", label: "Pace", num: true, get: r => paceOf(r), show: r => pace(paceOf(r)) },
+  { key: "hr", label: "HR", num: true, get: r => r.hr, show: r => fmt(r.hr) },
+  { key: "power", label: "W", num: true, get: r => r.power, show: r => fmt(r.power), hide: true },
+  { key: "ef", label: "EF", num: true, get: r => r.ef_power ?? r.ef, show: r => fmt(r.ef_power ?? r.ef, 3) },
+  { key: "dec", label: "Decoupl.", num: true, get: r => r.dec_power ?? r.dec, show: r => (r.dec_power ?? r.dec) === null ? "–" : `${fmt(r.dec_power ?? r.dec, 1)} %` },
+  { key: "dew", label: "Dew °C", num: true, get: r => r.weather ? r.weather.dew : null, show: r => r.weather ? fmt(r.weather.dew) : r.treadmill ? "indoor" : "–", hide: true },
+];
+function renderRuns(runs) {
+  const t = $("#runs-table"); t.replaceChildren();
+  const trh = el("tr", {}, el("thead", {}, t));
+  for (const c of COLS) {
+    const arrow = state.sort.key === c.key ? (state.sort.dir > 0 ? " ▲" : " ▼") : "";
+    const th = el("th", { cls: `${c.num ? "num" : ""} ${c.hide ? "hide-sm" : ""}`, text: c.label + arrow, "aria-sort": arrow ? (state.sort.dir > 0 ? "ascending" : "descending") : "none" }, trh);
+    th.addEventListener("click", () => { state.sort = { key: c.key, dir: state.sort.key === c.key ? -state.sort.dir : (c.num ? -1 : 1) }; renderRuns(filtered()); });
+  }
+  const col = COLS.find(c => c.key === state.sort.key);
+  const sorted = [...runs].sort((a, b) => { const x = col.get(a), y = col.get(b); if (x === null || x === undefined) return 1; if (y === null || y === undefined) return -1; return (x > y ? 1 : x < y ? -1 : 0) * state.sort.dir; });
+  const tb = el("tbody", {}, t);
+  if (!sorted.length) { const td = el("td", { colspan: COLS.length, cls: "empty", text: "No runs in the selected period." }, el("tr", {}, tb)); void td; return; }
+  for (const r of sorted) {
+    const tr = el("tr", { cls: r.id === state.sel ? "sel" : "", tabindex: 0 }, tb);
+    for (const c of COLS) {
+      const td = el("td", { cls: `${c.num ? "num" : ""} ${c.cls || ""} ${c.hide ? "hide-sm" : ""}` }, tr);
+      if (c.key === "verdict") badge(r.verdict, td);
+      else if (c.key === "type") {
+        const s = el("span", { cls: "typechip" }, td);
+        s.textContent = (r.type_source === "tag" ? "#" : "") + r.type;
+        if (r.treadmill) el("span", { cls: "tm", text: " · treadmill" }, s);
+      } else td.textContent = c.show ? c.show(r) : c.get(r);
+      if (c.key === "name") td.title = r.name;
+    }
+    tr.addEventListener("click", () => pickRun(r.id));
+    tr.addEventListener("keydown", e => { if (e.key === "Enter") pickRun(r.id); });
+  }
+}
+
+// ------------------------------------------------------------------ run detail
+const streams = {};
+window.runlabStream = s => { streams[s.id] = s; if (state.sel === s.id) renderDetail(s.id); };
+function loadStream(run) {
+  if (!run.stream || streams[run.id] || document.getElementById("s-" + run.id)) return;
+  const sc = document.createElement("script");
+  sc.id = "s-" + run.id; sc.src = run.stream;
+  sc.onerror = () => { streams[run.id] = { id: run.id, missing: true }; if (state.sel === run.id) renderDetail(run.id); };
+  document.body.appendChild(sc);
+}
+
+function renderDetail(id) {
+  const run = DATA.runs.find(r => r.id === id);
+  const box = document.getElementById("detail");
+  if (!run) { box.hidden = true; return; }
+  box.hidden = false; box.replaceChildren();
+  const head = el("div", { cls: "detail-head" }, box);
+  el("h2", { text: run.name }, head);
+  el("span", { cls: "muted", text: `${fullDate(run)} · ${run.local.slice(11, 16)}` }, head);
+  const close = el("button", { cls: "linkbtn", type: "button", text: "Close" }, head);
+  close.style.marginLeft = "auto";
+  close.addEventListener("click", () => { state.sel = null; box.hidden = true; renderRuns(filtered()); });
+
+  const v = el("div", { cls: "facts" }, box);
+  const fact = (k, val) => { const d = el("div", {}, v); el("span", { text: k }, d); d.appendChild(document.createTextNode(val)); };
+  fact("Distance", `${fmt(run.km, 2)} km`); fact("Moving", hms(run.moving_s)); fact("Pace", `${pace(paceOf(run))} /km`);
+  fact("Avg HR", `${fmt(run.hr)} bpm`); if (run.power) fact("Power", `${fmt(run.power)} W`); if (run.cadence) fact("Cadence", `${fmt(run.cadence)} spm`);
+  if (run.weather) fact("Weather", `${fmt(run.weather.temp)} °C, dew point ${fmt(run.weather.dew)} °C, wind ${fmt(run.weather.wind)} km/h`);
+  else if (run.treadmill) fact("Where", "treadmill");
+
+  const vrow = el("div", {}, box);
+  badge(run.verdict, vrow);
+  const worst = run.checks.find(c => c.status === run.verdict);
+  const typeName = run.type.charAt(0).toUpperCase() + run.type.slice(1);
+  el("span", { text: `  ${typeName} run${worst && run.verdict !== "good" ? ` — ${worst.message}` : ""}` }, vrow);
+  el("div", { cls: "muted small", text: `Type: ${run.type} — ${run.type_source === "tag" ? "from the #tag in the name" : run.type_reason || "automatic"}. Rename the run in Garmin Connect with a #tag to change it.` }, box);
+  const ul = el("ul", { cls: "checks" }, box);
+  for (const ch of run.checks) {
+    const li = el("li", {}, ul);
+    badge(ch.status, li);
+    el("span", { text: `${ch.name}: ${ch.message}` }, li);
+  }
+
+  if (run.tiz && run.tiz.seconds) {
+    el("div", { cls: "muted small", text: `Time in heart-rate zones (${run.tiz.basis === "window" ? "after the warm-up" : "whole run"}, ${hms(run.tiz.seconds)})` }, box);
+    const bar = el("div", { cls: "segbar", role: "img", "aria-label": run.tiz.shares.map((s, i) => `${ZONES[i].label} ${Math.round(s * 100)}%`).join(", ") }, box);
+    run.tiz.shares.forEach((s, i) => {
+      if (s <= 0) return;
+      const seg = el("div", { style: `flex:${s};background:var(${ZONES[i].color})` }, bar);
+      // light fills take near-black ink: zones 0-1 on the light theme, 4-5 on the dark theme
+      if (isDark() ? i >= 4 : i <= 1) seg.classList.add("dark-ink");
+      seg.addEventListener("pointermove", e => showTip(e, ZONES[i].label, [{ name: "Share", value: `${fmt(s * 100)} %` }, { name: "Time", value: hms(s * run.tiz.seconds) }]));
+      seg.addEventListener("pointerleave", hideTip);
+      if (s >= 0.08) seg.textContent = `${Math.round(s * 100)} %`;
+    });
+    const lg = el("div", { cls: "legend" }, box);
+    run.tiz.shares.forEach((s, i) => { if (s > 0) { const sp = el("span", {}, lg); el("span", { cls: "key-rect", style: `background:var(${ZONES[i].color})` }, sp); sp.appendChild(document.createTextNode(ZONES[i].label)); } });
+  }
+
+  const sbox = el("div", { cls: "streams" }, box);
+  const s = streams[run.id];
+  if (!run.stream) { el("div", { cls: "empty", text: "No recorded stream for this run." }, sbox); return; }
+  if (!s) { el("div", { cls: "empty", text: "Loading the run's data…" }, sbox); loadStream(run); return; }
+  if (s.missing) { el("div", { cls: "empty", text: "This run's data file is missing: run `runlab dashboard` again." }, sbox); return; }
+  renderStreams(sbox, run, s);
+}
+
+function renderStreams(box, run, s) {
+  const floors = run.zones_key && DATA.zones.sets[run.zones_key];
+  const panels = [
+    { key: "hr", title: "Heart rate (bpm)", fmt: v => fmt(v), tip: v => `${fmt(v)} bpm`, zones: floors },
+    { key: "pace", title: "Pace (min/km, faster is higher)", fmt: v => pace(v), tip: v => `${pace(v)} /km`, invert: true },
+    { key: "power", title: "Power (W)", fmt: v => fmt(v), tip: v => `${fmt(v)} W` },
+    { key: "alt", title: "Elevation (m)", fmt: v => fmt(v), tip: v => `${fmt(v)} m`, skip: run.treadmill },
+  ].filter(p => !p.skip && s[p.key] && s[p.key].some(v => v !== null));
+  if (!panels.length) { el("div", { cls: "empty", text: "No heart rate, pace or power recorded." }, box); return; }
+  const t0 = 0, t1 = s.t[s.t.length - 1] || 1;
+  const charts = [];
+  panels.forEach((p, idx) => {
+    el("div", { cls: "muted small", text: p.title, style: "margin-top:10px" }, box);
+    const c = el("div", { cls: "chart" }, box);
+    const last = idx === panels.length - 1;
+    const f = frame(c, last ? 150 : 124, { noX: !last, label: p.title });
+    const vals = s[p.key].filter(v => v !== null);
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    if (p.key === "pace") { const sorted = [...vals].sort((a, b) => a - b); hi = sorted[Math.floor(sorted.length * 0.98)]; lo = sorted[0]; }
+    if (p.zones) { lo = Math.min(lo, p.zones[1] - 5); }
+    const nt = niceTicks(lo - (hi - lo) * 0.05, hi + (hi - lo) * 0.05, 4);
+    const x = lin(t0, t1, f.m.l, f.width - f.m.r);
+    const y = p.invert ? lin(nt.lo, nt.hi, f.m.t, f.height - f.m.b) : lin(nt.lo, nt.hi, f.height - f.m.b, f.m.t);
+    yAxis(f, y, nt.ticks, p.fmt);
+    if (p.zones) {
+      p.zones.forEach((z, i) => {
+        if (z < nt.lo || z > nt.hi) return;
+        const yy = Math.round(y(z)) + 0.5;
+        el("svg:line", { cls: "ref", x1: f.m.l, x2: f.width - f.m.r, y1: yy, y2: yy, opacity: 0.35 }, f.svg);
+        el("svg:text", { x: f.width - f.m.r, y: yy - 3, "text-anchor": "end", text: `Z${i + 1}` }, f.svg);
+      });
+    }
+    let d = "", pen = false;
+    s[p.key].forEach((v, i) => {
+      const gap = i > 0 && s.t[i] - s.t[i - 1] > 30;
+      if (v === null || (p.key === "pace" && v > nt.hi)) { pen = false; return; }
+      d += `${pen && !gap ? "L" : "M"}${x(s.t[i]).toFixed(1)},${y(v).toFixed(1)}`; pen = true;
+    });
+    el("svg:path", { d, fill: "none", stroke: css("--s1"), "stroke-width": 1.5, "stroke-linejoin": "round", "stroke-linecap": "round" }, f.svg);
+    if (last) {
+      const yb = f.height - f.m.b + 0.5;
+      el("svg:line", { cls: "baseline", x1: f.m.l, x2: f.width - f.m.r, y1: yb, y2: yb }, f.svg);
+      const nx = niceTicks(0, t1 / 60, Math.max(2, Math.floor(f.iw / 90)));
+      nx.ticks.forEach(m => { if (m * 60 <= t1) el("svg:text", { x: x(m * 60), y: yb + 15, "text-anchor": "middle", text: `${m} min` }, f.svg); });
+    }
+    const cross = el("svg:line", { cls: "crosshair", y1: f.m.t, y2: f.height - f.m.b, x1: 0, x2: 0, visibility: "hidden" }, f.svg);
+    const hit = el("svg:rect", { cls: "hit", x: f.m.l, y: f.m.t, width: f.iw, height: f.ih }, f.svg);
+    charts.push({ f, x, cross, hit });
+  });
+  const at = px => { const tt = t0 + (px - charts[0].f.m.l) / charts[0].f.iw * (t1 - t0); let lo = 0, hi = s.t.length - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (s.t[mid] < tt) lo = mid + 1; else hi = mid; } return lo; };
+  for (const ch of charts) {
+    ch.hit.addEventListener("pointermove", evt => {
+      const b = ch.f.svg.getBoundingClientRect(), px = (evt.clientX - b.left) * ch.f.width / b.width;
+      const i = at(px), xx = ch.x(s.t[i]);
+      charts.forEach(o => { o.cross.setAttribute("x1", xx); o.cross.setAttribute("x2", xx); o.cross.setAttribute("visibility", "visible"); });
+      const m = Math.floor(s.t[i] / 60), sec = s.t[i] % 60;
+      showTip(evt, `${m}:${String(sec).padStart(2, "0")} into the run`, panels.map(p => ({ name: p.title.split(" (")[0], value: s[p.key][i] === null ? "–" : p.tip(s[p.key][i]) })));
+    });
+    ch.hit.addEventListener("pointerleave", () => { hideTip(); charts.forEach(o => o.cross.setAttribute("visibility", "hidden")); });
+  }
+}
+
+// ------------------------------------------------------------------ wiring
+function bindSeg(id, key, after) {
+  const seg = document.getElementById(id);
+  const sync = () => seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === state[key])));
+  seg.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; state[key] = b.dataset.v; save(key, b.dataset.v); sync(); after(); });
+  sync();
+}
+function boot() {
+  if (!DATA) { document.body.textContent = "No data: run `runlab dashboard`."; return; }
+  applyTheme();
+  bindSeg("f-range", "range", render);
+  bindSeg("f-where", "where", render);
+  bindSeg("f-theme", "theme", () => { applyTheme(); render(); });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (state.theme === "auto") render(); });
+  let w = innerWidth;
+  addEventListener("resize", () => { if (Math.abs(innerWidth - w) > 20) { w = innerWidth; render(); } });
+  render();
+}
+boot();
+</script>
+</body>
+</html>
