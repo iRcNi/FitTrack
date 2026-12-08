@@ -155,6 +155,41 @@ def downsample(stream: pd.DataFrame, bucket_s: int = BUCKET_S) -> dict[str, list
     }
 
 
+def _lifts(conn: sqlite3.Connection, cfg: Config) -> dict[str, Any] | None:
+    """Lyfta workouts, per-exercise progress and leg work before runs (None if no lifts)."""
+    from ..lifts.analysis import StrengthSettings, exercise_status, leg_work_before_runs, load
+    st = StrengthSettings.from_dict(cfg.lyfta.get("strength"))
+    workouts = load(conn, st)
+    if not workouts:
+        return None
+    history: dict[str, list] = {}
+    out_w = []
+    for w in workouts:
+        exs = []
+        for e in w.exercises:
+            exs.append({"id": e.exercise_id, "name": e.name, "groups": e.groups, "sets": e.sets,
+                        "top": [_num(e.top_weight, 2), _num(e.top_reps, 0)] if e.top_weight is not None else None,
+                        "assisted": e.assisted, "e1rm": _num(e.best_e1rm, 1), "change": _num(e.change_pct, 1),
+                        "outcome": e.outcome, "pr": e.pr})
+            if e.best_e1rm is not None:
+                history.setdefault(e.exercise_id, []).append(
+                    {"start": w.when.isoformat(), "wid": w.workout_id, "e1rm": _num(e.best_e1rm, 1),
+                     "top": [_num(e.top_weight, 2), _num(e.top_reps, 0)], "pr": e.pr})
+        out_w.append({"id": w.workout_id, "start": w.when.isoformat(), "title": w.title or "Workout",
+                      "sets": w.sets, "volume": _num(w.volume, 0),
+                      "minutes": _num(w.duration_s / 60, 0) if w.duration_s else None, "hr": _num(w.avg_hr, 0),
+                      "garmin": w.garmin_activity_id, "verdict": w.verdict, "counts": w.counts(), "prs": w.prs,
+                      "leg_sets": w.leg_sets, "exercises": exs})
+    status = [{"id": s.exercise_id, "name": s.name, "groups": s.groups, "status": s.status, "sessions": s.sessions,
+               "first": s.first.isoformat(), "last": s.last.isoformat(), "best": _num(s.best_e1rm, 1),
+               "e1rm": _num(s.last_e1rm, 1), "top": s.last_top, "trend": _num(s.trend_pct, 1),
+               "last_pr": s.last_pr.isoformat() if s.last_pr else None, "since_pr": s.sessions_since_pr,
+               "history": history.get(s.exercise_id, [])} for s in exercise_status(workouts, st)]
+    return {"workouts": out_w, "exercises": status, "leg_before_run": leg_work_before_runs(conn, workouts, st),
+            "settings": {"leg_hours": st.leg_hours, "stall_weeks": st.stall_weeks,
+                         "progress_pct": st.progress_pct, "regress_pct": st.regress_pct}}
+
+
 def build_dashboard(cfg: Config) -> Path:
     """Write the dashboard and return the path of index.html."""
     out_dir = cfg.data_dir / "dashboard"
@@ -194,6 +229,7 @@ def build_dashboard(cfg: Config) -> Path:
             "runs": runs,
             "other": _other_activities(conn),
             "zones": _zones(conn, cfg.athlete),
+            "lifts": _lifts(conn, cfg),
         }
     finally:
         conn.close()

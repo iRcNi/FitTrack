@@ -32,6 +32,7 @@ class Config:
     analysis: dict[str, Any] = field(default_factory=dict)
     weather: dict[str, Any] = field(default_factory=dict)
     assess: dict[str, Any] = field(default_factory=dict)
+    lyfta: dict[str, Any] = field(default_factory=dict)
 
     @property
     def db_path(self) -> Path:
@@ -86,4 +87,5 @@ def load_config(path: str | Path) -> Config:
         analysis=dict(raw.get("analysis", {})),
         weather=dict(raw.get("weather", {})),
         assess=dict(raw.get("assess", {})),
+        lyfta=dict(raw.get("lyfta", {})),
     )

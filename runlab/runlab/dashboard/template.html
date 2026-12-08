@@ -132,6 +132,27 @@ td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .segbar div { border-radius: 4px; display: flex; align-items: center; padding-left: 6px; font-size: 12px; color: #fff; overflow: hidden; white-space: nowrap; min-width: 0; }
 .segbar div.dark-ink { color: #0b0b0b; }
 .muted { color: var(--text-2); }
+.section-title { font-size: 18px; margin: 28px 0 12px; }
+.section-title .muted { font-size: 13px; font-weight: 400; margin-left: 6px; }
+table.heat { border-collapse: separate; border-spacing: 2px; }
+table.heat th, table.heat td { border: 0; padding: 4px 6px; font-size: 12px; }
+table.heat thead th { position: static; cursor: default; font-weight: 400; }
+table.heat tbody th { color: var(--text-2); font-weight: 400; position: static; cursor: default; }
+table.heat td { min-width: 26px; text-align: center; border-radius: 4px; cursor: default; }
+table.heat td.zero { color: var(--axis); }
+table.heat td.dark-ink { color: #0b0b0b; }
+table.heat td.light-ink { color: #fff; }
+.heat-wrap tbody tr:hover { background: none; }
+.heat-legend { align-items: center; margin-top: 8px; }
+.heat-legend .key-rect { margin: 0; }
+.ex-detail { margin-top: 14px; border-top: 1px solid var(--grid); padding-top: 12px; }
+.ex-detail h3 { font-size: 14px; margin: 0 0 6px; }
+.key-dot.hollow { background: var(--surface); border: 2px solid; box-sizing: border-box; }
+tr.sub-row:hover { background: none; }
+td.sub-cell { padding: 4px 8px 12px 24px; background: var(--hover); }
+table.inner th { position: static; background: none; cursor: default; }
+table.inner tbody tr { cursor: default; }
+.pr { margin-left: 8px; font-size: 11px; font-weight: 700; color: var(--text-2); border: 1px solid var(--ring); border-radius: 4px; padding: 0 4px; }
 .streams .chart + .chart { margin-top: 4px; }
 .small { font-size: 12px; }
 @media (max-width: 640px) {
@@ -184,6 +205,16 @@ td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
   </section>
 
   <section class="card" id="detail" hidden></section>
+
+  <div id="strength" hidden>
+    <h2 class="section-title">Strength <span class="muted">from Lyfta</span></h2>
+    <section class="tiles" id="lift-tiles" aria-label="Strength summary"></section>
+    <div class="grid2">
+      <section class="card" id="c-muscles"></section>
+      <section class="card" id="c-exercises"></section>
+    </div>
+    <section class="card" id="c-workouts"></section>
+  </div>
 </div>
 <div class="tip" id="tip" role="status"></div>
 
@@ -232,8 +263,8 @@ const VERDICT = {
   "n/a": { label: "No verdict", icon: "–", cls: "na" },
   info: { label: "Info", icon: "i", cls: "info" },
 };
-function badge(v, parent) {
-  const meta = VERDICT[v] || VERDICT["n/a"];
+function badge(v, parent, table = VERDICT) {
+  const meta = table[v] || table["n/a"] || VERDICT["n/a"];
   const b = el("span", { cls: `badge ${meta.cls}` }, parent);
   el("i", { text: meta.icon, "aria-hidden": "true" }, b);
   el("span", { text: meta.label }, b);
@@ -499,6 +530,7 @@ function render() {
   renderWeekly(runs, d0, d1); renderSport(d0, d1); renderVerdicts(runs);
   renderRuns(runs);
   if (state.sel) renderDetail(state.sel);
+  renderStrength(d0, d1);
 }
 
 function renderMeta() {
@@ -737,6 +769,8 @@ function renderDetail(id) {
   fact("Avg HR", `${fmt(run.hr)} bpm`); if (run.power) fact("Power", `${fmt(run.power)} W`); if (run.cadence) fact("Cadence", `${fmt(run.cadence)} spm`);
   if (run.weather) fact("Weather", `${fmt(run.weather.temp)} °C, dew point ${fmt(run.weather.dew)} °C, wind ${fmt(run.weather.wind)} km/h`);
   else if (run.treadmill) fact("Where", "treadmill");
+  const legH = DATA.lifts && DATA.lifts.leg_before_run[run.id];
+  if (legH !== undefined) fact("Legs", `leg session ${fmt(legH)} h before`);
 
   const vrow = el("div", {}, box);
   badge(run.verdict, vrow);
@@ -838,6 +872,189 @@ function renderStreams(box, run, s) {
 }
 
 // ------------------------------------------------------------------ wiring
+// ------------------------------------------------------------------ strength (Lyfta)
+const LIFT = {
+  progressed: { label: "Progressed", icon: "▲", cls: "good" },
+  held: { label: "Held", icon: "=", cls: "na" },
+  regressed: { label: "Regressed", icon: "▼", cls: "off" },
+  baseline: { label: "First session", icon: "–", cls: "na" },
+  first: { label: "First time", icon: "–", cls: "na" },
+  "n/a": { label: "No load", icon: "–", cls: "na" },
+  progressing: { label: "Progressing", icon: "▲", cls: "good" },
+  stalled: { label: "Stalled", icon: "!", cls: "ok" },
+  tracked: { label: "Tracked", icon: "–", cls: "na" },
+  new: { label: "New", icon: "+", cls: "na" },
+  inactive: { label: "Inactive", icon: "–", cls: "na" },
+};
+const liftBadge = (v, parent) => badge(v, parent, LIFT);
+const MUSCLES = ["chest", "front delts", "side delts", "rear delts", "lats", "upper back", "lower back", "biceps", "triceps", "abs", "glutes", "quads", "hamstrings", "calves", "hips", "other"];
+const LEGS = ["glutes", "quads", "hamstrings", "calves"];
+const kg = v => v === null || v === undefined ? "–" : `${fmt(v, Number.isInteger(v) ? 0 : 1)} kg`;
+const topSet = (t, assisted) => !t ? "–" : `${assisted ? "−" : ""}${kg(t[0])} × ${t[1]}`;
+const liftDate = iso => new Date(iso).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const liftState = { ex: null, open: null };
+
+function liftsInRange(d0, d1) {
+  return DATA.lifts.workouts.filter(w => +new Date(w.start) >= d0 && +new Date(w.start) <= d1);
+}
+
+function renderStrength(d0, d1) {
+  const box = document.getElementById("strength");
+  if (!DATA.lifts) { box.hidden = true; return; }
+  box.hidden = false;
+  const ws = liftsInRange(d0, d1);
+  renderLiftTiles(ws, d0, d1);
+  renderMuscleSets(ws, d0, d1);
+  renderExercises();
+  renderWorkouts(ws);
+}
+
+function renderLiftTiles(ws, d0, d1) {
+  const box = $("#lift-tiles"); box.replaceChildren();
+  const weeks = Math.max(1, (d1 - d0) / (7 * DAY));
+  const sets = ws.reduce((a, w) => a + w.sets, 0);
+  const lastLeg = [...DATA.lifts.workouts].reverse().find(w => w.leg_sets >= 3);
+  const prog = DATA.lifts.exercises.filter(e => e.status === "progressing").length;
+  const stalled = DATA.lifts.exercises.filter(e => e.status === "stalled").length;
+  const tiles = [
+    { k: "Lifting sessions", v: fmt(ws.length), note: `${fmt(ws.length / weeks, 1)} per week` },
+    { k: "Working sets", v: fmt(sets), note: `${fmt(sets / weeks)} per week` },
+    { k: "PRs", v: fmt(ws.reduce((a, w) => a + w.prs, 0)), note: "best estimated 1RM beaten" },
+    { k: "Exercises", v: `${prog}`, u: "progressing", note: stalled ? `${stalled} stalled` : "none stalled" },
+    { k: "Last leg session", v: lastLeg ? new Date(lastLeg.start).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "–", note: lastLeg ? `${fmt((Date.now() - new Date(lastLeg.start)) / DAY)} days ago` : "none logged" },
+  ];
+  for (const t of tiles) {
+    const d = el("div", { cls: "tile" }, box);
+    el("div", { cls: "k", text: t.k }, d);
+    const val = el("div", { cls: "v", text: t.v }, d);
+    if (t.u) el("small", { text: t.u }, val);
+    el("div", { cls: "d", text: t.note }, d);
+  }
+}
+
+function renderMuscleSets(ws, d0, d1) {
+  const weeks = weeksBetween(d0, d1);
+  for (const w of ws) {
+    const i = weekIndex(weeks, new Date(w.start)); if (i < 0) continue;
+    for (const e of w.exercises) for (const g of (e.groups.length ? e.groups : ["other"])) {
+      weeks[i].values[g] = (weeks[i].values[g] || 0) + e.sets;
+      (weeks[i].runs[g] = weeks[i].runs[g] || {})[e.name] = ((weeks[i].runs[g] || {})[e.name] || 0) + e.sets;
+    }
+  }
+  const groups = MUSCLES.filter(g => weeks.some(w => w.values[g]));
+  const body = card("c-muscles", "Weekly sets per muscle group",
+    "Each logged set counts once for every muscle the exercise targets. Darker = more sets.", null,
+    () => ({ head: [{ label: "Week of" }, ...groups.map(g => ({ label: g, num: true }))],
+      rows: weeks.filter(w => Object.keys(w.values).length).reverse().map(w => [dayLabel(w.start), ...groups.map(g => fmt(w.values[g] || 0))]) }));
+  if (!groups.length) { body.replaceChildren(el("div", { cls: "empty", text: "No lifting in the selected period." })); return; }
+  const max = Math.max(...weeks.flatMap(w => groups.map(g => w.values[g] || 0)));
+  const step = v => v <= 0 ? 0 : Math.min(5, Math.ceil(v / max * 5));
+  const wrap = el("div", { cls: "scroll heat-wrap" }, body);
+  const t = el("table", { cls: "heat" }, wrap);
+  const hr = el("tr", {}, el("thead", {}, t));
+  el("th", { text: "" }, hr);
+  const every = Math.max(1, Math.ceil(weeks.length / 12));
+  weeks.forEach((w, i) => el("th", { cls: "num", text: i % every === 0 ? dayLabel(w.start) : "", title: `Week of ${dayLabel(w.start)}` }, hr));
+  const tb = el("tbody", {}, t);
+  for (const g of groups) {
+    const tr = el("tr", {}, tb);
+    el("th", { text: g, scope: "row" }, tr);
+    weeks.forEach(w => {
+      const v = w.values[g] || 0, s = step(v);
+      const td = el("td", { cls: `num${s ? "" : " zero"}`, text: v ? String(v) : "·" }, tr);
+      if (s) { td.style.background = `var(--z${s})`; if (isDark() ? s >= 4 : s <= 1) td.classList.add("dark-ink"); else td.classList.add("light-ink"); }
+      const ex = w.runs[g] || {};
+      td.addEventListener("pointermove", e => showTip(e, `${g} · week of ${dayLabel(w.start)}`, [{ name: "Sets", value: fmt(v) }, ...Object.entries(ex).map(([n, k]) => ({ name: n, value: fmt(k) }))]));
+      td.addEventListener("pointerleave", hideTip);
+    });
+  }
+  const lg = el("div", { cls: "legend heat-legend" }, body);
+  el("span", { text: "Fewer" }, lg);
+  for (let s = 1; s <= 5; s++) el("span", { cls: "key-rect", style: `background:var(--z${s})` }, lg);
+  el("span", { text: `More (max ${max} sets)` }, lg);
+}
+
+function renderExercises() {
+  const c = document.getElementById("c-exercises"); c.replaceChildren();
+  const head = el("div", { cls: "card-head" }, c), t = el("div", {}, head);
+  el("h2", { text: "Progress by exercise" }, t);
+  el("div", { cls: "sub", text: `Estimated 1RM from your best set (Epley, 1–12 reps). Stalled = no PR for ${DATA.lifts.settings.stall_weeks} weeks over 3+ sessions. Dumbbell weights are per hand. Click an exercise for its history.` }, t);
+  const tbl = el("table", {}, el("div", { cls: "scroll" }, c)), tr = el("tr", {}, el("thead", {}, tbl));
+  [["Exercise"], ["Status"], ["Sessions", 1], ["Last top set", 1], ["e1RM", 1], ["4 weeks", 1], ["Last PR"]].forEach(([h, n]) => el("th", { cls: n ? "num" : "", text: h }, tr));
+  const tb = el("tbody", {}, tbl);
+  for (const e of DATA.lifts.exercises) {
+    const row = el("tr", { cls: `${liftState.ex === e.id ? "sel" : ""} ${e.status === "inactive" ? "muted" : ""}`, tabindex: 0 }, tb);
+    el("td", { cls: "name", text: e.name, title: `${e.name} · ${e.groups.join(", ") || "other"}` }, row);
+    liftBadge(e.status, el("td", {}, row));
+    el("td", { cls: "num", text: fmt(e.sessions) }, row);
+    el("td", { cls: "num", text: e.top }, row);
+    el("td", { cls: "num", text: e.e1rm === null ? "–" : kg(e.e1rm) }, row);
+    el("td", { cls: "num", text: e.trend === null ? "–" : `${e.trend > 0 ? "+" : ""}${fmt(e.trend, 1)} %` }, row);
+    el("td", { text: e.last_pr ? `${dayLabel(new Date(e.last_pr))}${e.since_pr ? ` · ${e.since_pr} since` : ""}` : "–" }, row);
+    const pick = () => { liftState.ex = liftState.ex === e.id ? null : e.id; renderExercises(); };
+    row.addEventListener("click", pick);
+    row.addEventListener("keydown", ev => { if (ev.key === "Enter") pick(); });
+  }
+  const ex = DATA.lifts.exercises.find(e => e.id === liftState.ex);
+  if (!ex) return;
+  const sub = el("div", { cls: "ex-detail" }, c);
+  el("h3", { text: `${ex.name} — estimated 1RM per session` }, sub);
+  const lg = el("div", { cls: "legend" }, sub);
+  for (const [cls, label, style] of [["key-dot", "Session best", `background:var(--s1)`], ["key-dot hollow", "PR", `border-color:var(--s2)`]]) { const s = el("span", {}, lg); el("span", { cls, style }, s); s.appendChild(document.createTextNode(label)); }
+  const body = el("div", { cls: "chart" }, sub);
+  if (!ex.history.length) { el("div", { cls: "empty", text: "No loaded sets to estimate from (assisted or body-weight exercise)." }, body); return; }
+  const pt = h => ({ x: +new Date(h.start), y: h.e1rm, run: { id: h.wid, local: h.start.slice(0, 16), name: ex.name }, extra: [["Top set", topSet(h.top)], ...(h.pr ? [["", "PR"]] : [])] });
+  const xs = ex.history.map(h => +new Date(h.start));
+  const span = Math.max(14 * DAY, Math.max(...xs) - Math.min(...xs));
+  dotChart(body, {
+    series: [
+      { name: "Session best", color: "--s1", points: ex.history.filter(h => !h.pr).map(pt) },
+      { name: "PR", color: "--s2", hollow: true, points: ex.history.filter(h => h.pr).map(pt) },
+    ],
+    height: 200, yLabel: "kg", yFormat: (v, t) => t ? kg(v) : fmt(v), d0: Math.min(...xs) - span * 0.04, d1: Math.max(...xs) + span * 0.04, minSpan: 2,
+  });
+}
+
+function renderWorkouts(ws) {
+  const c = document.getElementById("c-workouts"); c.replaceChildren();
+  const head = el("div", { cls: "card-head" }, c), t = el("div", {}, head);
+  el("h2", { text: "Lifting sessions" }, t);
+  el("div", { cls: "sub", text: `Verdict: each exercise's best estimated 1RM vs its previous session (▲ +${DATA.lifts.settings.progress_pct} % or more, ▼ −${DATA.lifts.settings.regress_pct} % or more). Heart rate comes from the matching Garmin strength session. Click a session for its exercises.` }, t);
+  const tbl = el("table", {}, el("div", { cls: "scroll" }, c)), tr = el("tr", {}, el("thead", {}, tbl));
+  [["Date"], ["Session"], ["Verdict"], ["▲ / = / ▼", 1], ["PRs", 1], ["Sets", 1], ["Volume", 1, 1], ["Min", 1, 1], ["Avg HR", 1]].forEach(([h, n, hide]) => el("th", { cls: `${n ? "num" : ""} ${hide ? "hide-sm" : ""}`, text: h }, tr));
+  const tb = el("tbody", {}, tbl);
+  if (!ws.length) { el("td", { colspan: 9, cls: "empty", text: "No lifting in the selected period." }, el("tr", {}, tb)); return; }
+  for (const w of [...ws].reverse()) {
+    const row = el("tr", { cls: liftState.open === w.id ? "sel" : "", tabindex: 0 }, tb);
+    el("td", { text: liftDate(w.start) }, row);
+    el("td", { cls: "name", text: w.title }, row);
+    liftBadge(w.verdict, el("td", {}, row));
+    el("td", { cls: "num", text: `${w.counts.progressed} / ${w.counts.held} / ${w.counts.regressed}` }, row);
+    el("td", { cls: "num", text: w.prs ? fmt(w.prs) : "–" }, row);
+    el("td", { cls: "num", text: fmt(w.sets) }, row);
+    el("td", { cls: "num hide-sm", text: `${fmt(w.volume)} kg` }, row);
+    el("td", { cls: "num hide-sm", text: fmt(w.minutes) }, row);
+    el("td", { cls: "num", text: w.hr ? fmt(w.hr) : "–", title: w.garmin ? "" : "no matching Garmin session" }, row);
+    const toggle = () => { liftState.open = liftState.open === w.id ? null : w.id; renderWorkouts(ws); };
+    row.addEventListener("click", toggle);
+    row.addEventListener("keydown", ev => { if (ev.key === "Enter") toggle(); });
+    if (liftState.open !== w.id) continue;
+    const cell = el("td", { colspan: 9, cls: "sub-cell" }, el("tr", { cls: "sub-row" }, tb));
+    const it = el("table", { cls: "inner" }, cell), ih = el("tr", {}, el("thead", {}, it));
+    [["Exercise"], ["Sets", 1], ["Top set", 1], ["e1RM", 1], ["Change", 1], ["Result"]].forEach(([h, n]) => el("th", { cls: n ? "num" : "", text: h }, ih));
+    const ib = el("tbody", {}, it);
+    for (const e of w.exercises) {
+      const r = el("tr", {}, ib);
+      el("td", { text: e.name }, r);
+      el("td", { cls: "num", text: fmt(e.sets) }, r);
+      el("td", { cls: "num", text: topSet(e.top, e.assisted) }, r);
+      el("td", { cls: "num", text: e.e1rm === null ? "–" : kg(e.e1rm) }, r);
+      el("td", { cls: "num", text: e.change === null ? "–" : `${e.change > 0 ? "+" : ""}${fmt(e.change, 1)} %` }, r);
+      const rc = el("td", {}, r); liftBadge(e.outcome, rc); if (e.pr) el("span", { cls: "pr", text: "PR" }, rc);
+    }
+  }
+}
+
 function bindSeg(id, key, after) {
   const seg = document.getElementById(id);
   const sync = () => seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === state[key])));

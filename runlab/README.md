@@ -21,7 +21,7 @@ Later phases (training load, training plan) read from what these store.
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 cp config.example.toml config.toml
-pytest                                                 # 72 tests, synthetic data, no network
+pytest                                                 # 86 tests, synthetic data, no network
 ```
 
 ## Usage
@@ -39,6 +39,9 @@ runlab analyze --force           # recompute all after changing [analysis] setti
 runlab runs -n 30                # table: pace, HR, power, EF, decoupling, dew point, type, verdict
 runlab zones                     # heart-rate zones in use (--refresh reads them from Garmin now)
 runlab dashboard                 # build the dashboard and open it in your browser
+runlab sync --lifts-only         # only Lyfta (sync also does it when [lyfta] enabled = true)
+runlab lifts --detail            # lifting sessions: verdict, PRs, HR; --detail lists each exercise
+runlab strength                  # per-exercise progress, weekly sets per muscle, leg work before runs
 ```
 
 `python -m runlab ...` works too. Exit codes: 0 = OK, 1 = some activities failed, 2 = config/setup error.
@@ -149,6 +152,30 @@ from that path (bookmark it).
 Per-run streams sit in `data/dashboard/streams/` and load when you open a run.
 Code: `runlab/dashboard/build.py` (data) and `template.html` (the page).
 
+## Strength (Lyfta)
+
+Lifting comes from [Lyfta](https://my.lyfta.app) (create a key under Community → API).
+Put the key in the `LYFTA_API_KEY` environment variable and set `[lyfta] enabled = true`.
+
+* **Sync**: every workout is stored with its raw JSON (`lift_workouts`, `lift_sets`),
+  plus the catalogue of exercises you use (`lift_exercises`, for muscle groups).
+  Later syncs re-read the last 7 days to pick up edits.
+* **Garmin match**: each workout is linked to the Garmin strength session that
+  started closest to it (within 2 h), which gives it a heart rate.
+* **Analysis** (`runlab/lifts/analysis.py`, computed on the fly):
+  estimated 1RM per set (Epley, 1–12 reps); per exercise and session the change
+  vs the previous session (▲ +1 % or more, ▼ −2.5 % or more) and PRs; per session
+  a verdict; per exercise progressing / stalled (no PR for 4 weeks over 3+
+  sessions) / inactive; weekly sets per muscle group; runs within 48 h of a leg session.
+  Assisted exercises are judged on assistance and reps, not 1RM.
+* Lyfta gives muscles only as numeric ids; `runlab/lifts/muscles.py` names them.
+* Tune thresholds under `[lyfta.strength]` (`progress_pct`, `regress_pct`,
+  `stall_weeks`, `stall_sessions`, `inactive_weeks`, `leg_hours`, `leg_min_sets`).
+
+The dashboard gets a Strength section: summary tiles, a weekly sets × muscle heatmap,
+progress by exercise (click one for its 1RM history), and every session with its
+exercises. A run's details note a leg session in the 48 h before it.
+
 ## Design rules
 
 * **Idempotent** by `activity_id`: running sync twice changes nothing.
@@ -167,7 +194,7 @@ Code: `runlab/dashboard/build.py` (data) and `template.html` (the page).
 ```
 runlab/
   config.py                 load + validate config.toml
-  cli.py                    sync / reparse / status / show
+  cli.py                    sync / reparse / status / show / runs / lifts / strength / ...
   sync.py                   sync engine and reparse
   ingest/fit_parser.py      FIT → summary, records, laps, events
   ingest/fetchers.py        Fetcher protocol, ActivityRef, FolderFetcher
@@ -181,5 +208,9 @@ runlab/
   analysis/assess.py        run type, verdict checks, EF baseline
   dashboard/build.py        dashboard data export and stream files
   dashboard/template.html   the dashboard page (vanilla JS + SVG, no dependencies)
+  lifts/lyfta.py            Lyfta API client
+  lifts/sync.py             Lyfta sync, parsing, Garmin matching
+  lifts/analysis.py         e1RM, verdicts, PRs, stalls, weekly sets, leg work before runs
+  lifts/muscles.py          Lyfta muscle ids → muscle groups
 tests/                      synthetic FIT builder, fake APIs, parser/sync/analysis tests
 ```

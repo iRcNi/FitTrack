@@ -13,7 +13,7 @@ from typing import Any, Iterable
 
 import pandas as pd
 
-SCHEMA_VERSION = 3  # v2: run_metrics, weather; v3: hr_zones, run_assessments (CREATE IF NOT EXISTS: upgrades in place)
+SCHEMA_VERSION = 5  # v2: run_metrics, weather; v3: hr_zones, run_assessments; v4/v5: lift_* (CREATE IF NOT EXISTS: upgrades in place)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS activities (
@@ -158,6 +158,65 @@ CREATE TABLE IF NOT EXISTS run_assessments (
     baseline_ef      REAL,
     baseline_n       INTEGER,
     ef_delta_pct     REAL
+);
+
+CREATE TABLE IF NOT EXISTS lift_workouts (
+    workout_id         TEXT PRIMARY KEY,          -- Lyfta workout id
+    title              TEXT,
+    performed_at_utc   TEXT,                      -- workout_perform_date
+    body_weight        REAL,
+    total_volume       REAL,                      -- as reported by Lyfta
+    n_exercises        INTEGER,
+    n_sets             INTEGER,
+    garmin_activity_id TEXT,                      -- matched Garmin strength session, if any
+    match_delta_s      REAL,                      -- start-time difference of that match
+    raw_json           TEXT NOT NULL,             -- the workout exactly as Lyfta returned it
+    synced_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_lift_workouts_time ON lift_workouts (performed_at_utc);
+
+CREATE TABLE IF NOT EXISTS lift_sets (
+    workout_id     TEXT NOT NULL REFERENCES lift_workouts (workout_id) ON DELETE CASCADE,
+    exercise_index INTEGER NOT NULL,              -- order of the exercise in the workout
+    set_index      INTEGER NOT NULL,              -- order of the set within the exercise
+    exercise_id    TEXT,
+    exercise_name  TEXT,
+    exercise_type  TEXT,                          -- e.g. weight_reps
+    set_type_id    TEXT,
+    weight         REAL,                          -- in the unit of the Lyfta account
+    reps           REAL,
+    rir            REAL,                          -- reps in reserve
+    duration_s     REAL,
+    distance       REAL,
+    is_completed   INTEGER,
+    record_type    TEXT,                          -- Lyfta's own PR marker, if any
+    record_level   TEXT,
+    record_value   TEXT,
+    PRIMARY KEY (workout_id, exercise_index, set_index)
+);
+CREATE INDEX IF NOT EXISTS ix_lift_sets_exercise ON lift_sets (exercise_id);
+
+CREATE TABLE IF NOT EXISTS lift_exercises (     -- Lyfta's catalogue entry for each exercise you use
+    exercise_id     TEXT PRIMARY KEY,
+    name            TEXT,
+    exercise_type   TEXT,
+    body_part_ids   TEXT,             -- JSON lists of Lyfta ids (see lifts/muscles.py)
+    target_ids      TEXT,
+    synergist_ids   TEXT,
+    raw_json        TEXT NOT NULL,
+    synced_at       TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lift_sync_runs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at  TEXT NOT NULL,
+    finished_at TEXT,
+    since       TEXT,
+    new         INTEGER DEFAULT 0,
+    updated     INTEGER DEFAULT 0,
+    unchanged   INTEGER DEFAULT 0,
+    failed      INTEGER DEFAULT 0,
+    error       TEXT
 );
 
 CREATE TABLE IF NOT EXISTS sync_runs (

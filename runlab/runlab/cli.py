@@ -1,11 +1,11 @@
-"""Command line: runlab [--config PATH] {sync, reparse, analyze, runs, zones, dashboard, status, show}."""
+"""Command line: runlab [--config PATH] {sync, reparse, analyze, runs, lifts, strength, zones, dashboard, status, show}."""
 from __future__ import annotations
 
 import argparse
 import json
 import logging
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .analysis.runner import AnalyzeResult, analyze, flags_of, run_table
@@ -64,10 +64,38 @@ def _refresh_zones(cfg: Config, fetcher) -> None:
         print(f"warning: could not read heart-rate zones from Garmin: {exc}", file=sys.stderr)
 
 
+def _lyfta_enabled(cfg: Config) -> bool:
+    value = cfg.lyfta.get("enabled", False)
+    if not isinstance(value, bool):
+        raise ConfigError("[lyfta] enabled must be true or false")
+    return value
+
+
+def _sync_lifts(cfg: Config, since=None, force: bool = False) -> int:
+    from .lifts.lyfta import LyftaClient
+    from .lifts.sync import sync_lifts
+    result = sync_lifts(cfg, LyftaClient(cfg.lyfta), since=since.date() if since else None, force=force)
+    print(f"lifts: new {result.new}  updated {result.updated}  unchanged {result.unchanged}  "
+          f"failed {result.failed}  matched to Garmin {result.matched}")
+    for wid, message in result.errors:
+        print(f"  ! lift {wid}: {message}")
+    return 1 if result.failed else 0
+
+
 def cmd_sync(cfg: Config, args) -> int:
-    fetcher = _fetcher(cfg, args.source, args.path)
-    code = _report(sync(cfg, fetcher, since=args.since, force=args.force))
-    _refresh_zones(cfg, fetcher)
+    code = 0
+    if not args.lifts_only:
+        fetcher = _fetcher(cfg, args.source, args.path)
+        code = _report(sync(cfg, fetcher, since=args.since, force=args.force))
+        _refresh_zones(cfg, fetcher)
+    if args.lifts_only or (_lyfta_enabled(cfg) and not args.no_lifts):
+        try:
+            code = max(code, _sync_lifts(cfg, args.since, args.force))
+        except Exception as exc:
+            if args.lifts_only:
+                raise
+            print(f"warning: Lyfta sync failed: {exc}", file=sys.stderr)
+            code = max(code, 1)
     if not args.no_analyze:
         code = max(code, _report_analyze(analyze(cfg)))
         _rebuild_dashboard(cfg)
@@ -169,6 +197,77 @@ def cmd_runs(cfg: Config, args) -> int:
         print("\nEF = m/min per bpm, EFpw = W per bpm, Pa:HR / Pw:HR = decoupling % (< 5 is steady), "
               "dew = dew point °C.\ntype: #tag = from the run name, (tm) = treadmill. "
               "EF± = % vs similar recent runs. Details: runlab show <id>")
+    finally:
+        conn.close()
+    return 0
+
+
+def _strength(cfg: Config):
+    from .lifts.analysis import StrengthSettings, load
+    st = StrengthSettings.from_dict(cfg.lyfta.get("strength"))
+    conn = db.connect(cfg.db_path)
+    return conn, st, load(conn, st)
+
+
+def cmd_lifts(cfg: Config, args) -> int:
+    conn, _, workouts = _strength(cfg)
+    try:
+        if not workouts:
+            print("no lifting workouts yet: set [lyfta] enabled = true and run `runlab sync --lifts-only`")
+            return 0
+        print(f"{'date':<10} {'title':<12} {'ex':>3} {'sets':>4} {'volume':>7} {'min':>4} {'HR':>4}  "
+              f"{'verdict':<10} {'+/=/-':<7} PRs")
+        for w in reversed(workouts[-args.n:]):
+            c = w.counts()
+            mins = w.duration_s / 60 if w.duration_s else None
+            print(f"{w.when:%Y-%m-%d} {(w.title or '')[:12]:<12} {len(w.exercises):>3} {w.sets:>4} "
+                  f"{w.volume:>7.0f} {_fmt(mins, '.0f', 4)} {_fmt(w.avg_hr, '.0f', 4)}  {w.verdict:<10} "
+                  f"{c['progressed']}/{c['held']}/{c['regressed']:<3} {w.prs or ''}")
+            if args.detail:
+                for e in w.exercises:
+                    ch = f"{e.change_pct:+.1f}%" if e.change_pct is not None else ""
+                    top = f"{e.top_weight:g} kg x {e.top_reps:g}" if e.top_weight is not None else "-"
+                    print(f"    {e.name[:30]:<30} {e.sets} sets  top {top:<14} e1RM {_fmt(e.best_e1rm, '.1f', 5)} "
+                          f"{ch:>7}  {e.outcome}{'  PR' if e.pr else ''}")
+        print("\nverdict: best estimated 1RM per exercise vs its previous session "
+              "(+/=/- = exercises progressed/held/regressed).\nHR = matched Garmin strength session. "
+              "--detail shows each exercise.")
+    finally:
+        conn.close()
+    return 0
+
+
+def cmd_strength(cfg: Config, args) -> int:
+    from .lifts.analysis import exercise_status, groups_present, leg_work_before_runs, week_start, weekly_sets
+    conn, st, workouts = _strength(cfg)
+    try:
+        if not workouts:
+            print("no lifting workouts yet: run `runlab sync --lifts-only`")
+            return 0
+        print(f"{'exercise':<30} {'status':<12} {'n':>3} {'last':<10} {'last top set':<16} {'e1RM':>6} "
+              f"{'best':>6} {'4wk':>6}  last PR")
+        for s in exercise_status(workouts, st):
+            if s.status == "inactive" and not args.all:
+                continue
+            print(f"{s.name[:30]:<30} {s.status:<12} {s.sessions:>3} {s.last:%Y-%m-%d} {s.last_top:<16} "
+                  f"{_fmt(s.last_e1rm, '.1f', 6)} {_fmt(s.best_e1rm, '.1f', 6)} {_fmt(s.trend_pct, '+.1f', 6)}  "
+                  f"{s.last_pr or '-'}{f' ({s.sessions_since_pr} since)' if s.sessions_since_pr else ''}")
+        if not args.all:
+            print("(exercises not done for 6+ weeks hidden: --all shows them)")
+
+        weeks = weekly_sets(workouts)
+        this_week = week_start(datetime.now(timezone.utc).date())
+        recent = [this_week - timedelta(weeks=i) for i in range(args.weeks - 1, -1, -1)]
+        groups = groups_present({k: v for k, v in weeks.items() if k in recent}) or groups_present(weeks)
+        print(f"\nsets per muscle group, last {args.weeks} weeks (week starting Monday)")
+        print(f"{'group':<12}" + "".join(f"{d:%m-%d}".rjust(7) for d in recent))
+        for g in groups:
+            print(f"{g:<12}" + "".join(str(weeks.get(d, {}).get(g, 0) or '.').rjust(7) for d in recent))
+
+        legs = leg_work_before_runs(conn, workouts, st)
+        last_leg = max((w.when for w in workouts if w.leg_sets >= st.leg_min_sets), default=None)
+        print(f"\nlast leg session: {last_leg:%Y-%m-%d}" if last_leg else "\nno leg sessions logged")
+        print(f"runs within {st.leg_hours:.0f} h of a leg session: {len(legs)}")
     finally:
         conn.close()
     return 0
@@ -277,6 +376,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--since", type=_date, help="YYYY-MM-DD, overrides the automatic window")
     s.add_argument("--force", action="store_true", help="re-download and rebuild even if stored")
     s.add_argument("--no-analyze", action="store_true", help="skip `analyze` after syncing")
+    s.add_argument("--no-lifts", action="store_true", help="skip the Lyfta sync")
+    s.add_argument("--lifts-only", action="store_true", help="only sync Lyfta lifting workouts")
     s.set_defaults(func=cmd_sync)
 
     a = sub.add_parser("analyze", help="compute run metrics (EF, decoupling) and weather")
@@ -296,6 +397,16 @@ def build_parser() -> argparse.ArgumentParser:
     d = sub.add_parser("dashboard", help="build the local HTML dashboard and open it")
     d.add_argument("--no-open", action="store_true", help="only build it, don't open the browser")
     d.set_defaults(func=cmd_dashboard)
+
+    lf = sub.add_parser("lifts", help="recent Lyfta lifting workouts")
+    lf.add_argument("-n", type=int, default=20, help="how many recent workouts to list")
+    lf.add_argument("--detail", action="store_true", help="show each exercise")
+    lf.set_defaults(func=cmd_lifts)
+
+    sg = sub.add_parser("strength", help="per-exercise progress, weekly sets per muscle, leg work before runs")
+    sg.add_argument("--weeks", type=int, default=6, help="weeks of muscle-group sets to show")
+    sg.add_argument("--all", action="store_true", help="include exercises not done recently")
+    sg.set_defaults(func=cmd_strength)
 
     r = sub.add_parser("reparse", help="rebuild from archived FIT files")
     r.add_argument("ids", nargs="*", help="activity ids (default: all)")

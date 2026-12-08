@@ -53,3 +53,18 @@ enabled = true
 # baseline_min_runs = 3
 # ef_change_pct = 3          # EF change that counts as better/worse than usual
 # heat_dew_diff_c = 5        # mention heat when dew point differs this much
+
+[lyfta]
+# Lifting workouts from Lyfta (https://my.lyfta.app/community/api: create an API key there).
+# The key itself goes in an environment variable, never in this file:
+#   [Environment]::SetEnvironmentVariable('LYFTA_API_KEY','<key>','User')
+enabled = false
+api_key_env = "LYFTA_API_KEY"
+overlap_days = 7          # later syncs re-read this many days, to pick up edited workouts
+match_window_min = 120    # link a workout to a Garmin strength session starting within this many minutes
+
+[lyfta.strength]           # optional: how lifting progress is judged
+# progress_pct = 1.0       # best e1RM up this much vs the previous session = progressed
+# regress_pct = 2.5        # down this much = regressed
+# stall_weeks = 4          # no PR for this long over stall_sessions sessions = stalled
+# leg_hours = 48           # runs within this many hours of a leg session are noted
