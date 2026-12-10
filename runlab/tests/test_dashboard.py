@@ -75,3 +75,10 @@ def test_dashboard_command(workspace, capsys):
     _, _, cfg_path = workspace
     assert main(["--config", str(cfg_path), "dashboard", "--no-open"]) == 0
     assert "index.html" in capsys.readouterr().out
+
+
+def test_calendar_tab_and_activity_ids(workspace):
+    cfg = synced_workspace(workspace)
+    html = (cfg.data_dir / "dashboard" / "index.html").read_text(encoding="utf-8")
+    assert 'id="tab-calendar"' in html and "function renderCalendar" in html
+    assert all({"id", "name", "start", "sport"} <= set(o) for o in embedded(html)["other"])

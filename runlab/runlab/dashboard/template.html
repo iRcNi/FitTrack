@@ -49,6 +49,17 @@ body {
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 16px; }
 header h1 { font-size: 22px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
 header .meta { color: var(--text-2); font-size: 13px; }
+.refresh-box { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; max-width: 100%; }
+#refresh { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 5px 12px; color: var(--text); }
+#refresh:disabled { cursor: progress; opacity: 0.75; }
+#refresh .spin { width: 12px; height: 12px; border: 2px solid var(--axis); border-top-color: var(--s1); border-radius: 50%; display: none; }
+#refresh:disabled .spin { display: inline-block; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.refresh-msg { font-size: 12.5px; color: var(--text-2); }
+.refresh-msg.warn { color: var(--serious-text); }
+.refresh-msg code { font-size: 12px; background: var(--page); border: 1px solid var(--ring); border-radius: 4px; padding: 0 4px; }
+.refresh-log { flex-basis: 100%; font-size: 12px; }
+.refresh-log pre { max-height: 220px; overflow: auto; background: var(--surface); border: 1px solid var(--ring); border-radius: 8px; padding: 8px; margin: 6px 0 0; white-space: pre-wrap; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 20px; }
 .seg { display: inline-flex; background: var(--surface); border: 1px solid var(--ring); border-radius: 8px; padding: 2px; }
 .seg button {
@@ -206,6 +217,39 @@ td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .outcome-bar div { border-radius: 4px; }
 .feed-detail { padding: 0 12px 10px; }
 .more { margin-top: 10px; }
+/* calendar */
+.cal-wrap { display: flex; flex-wrap: wrap; gap: 20px 36px; align-items: flex-start; }
+.cal { display: grid; grid-template-columns: 58px repeat(7, 48px) minmax(110px, auto); gap: 5px; align-items: center; }
+.cal-head { font-size: 11.5px; color: var(--text-2); text-align: center; text-transform: uppercase; letter-spacing: 0.04em; }
+.cal-wk { font-size: 12px; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cal-wk.month { color: var(--text); font-weight: 600; }
+.cal-day { height: 48px; border-radius: 7px; background: var(--page); border: 1px solid var(--ring); position: relative; overflow: hidden; cursor: default; }
+.cal-day:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.cal-day .n { position: absolute; top: 3px; left: 6px; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; z-index: 1; }
+.cal-day.on { border-color: transparent; }
+.cal-day.on .n { color: #fff; font-weight: 650; text-shadow: 0 0 3px rgba(0, 0, 0, 0.45); }
+.cal-day .bands { position: absolute; inset: 0; display: flex; }
+.cal-day .bands div { flex: 1; }
+.cal-day .bands div + div { border-left: 2px solid var(--surface); }
+.cal-day .cnt { position: absolute; right: 5px; bottom: 3px; font-size: 10.5px; font-weight: 700; color: #fff; text-shadow: 0 0 3px rgba(0, 0, 0, 0.45); z-index: 1; }
+.cal-day.today { box-shadow: 0 0 0 2px var(--text); }
+.cal-day.future { background: none; border-style: dashed; opacity: 0.45; }
+.cal-day.out { opacity: 0.35; }
+.cal-sum { font-size: 12.5px; color: var(--text-2); padding-left: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cal-sum b { color: var(--text); font-weight: 600; }
+.cal-side { flex: 1; min-width: min(100%, 300px); }
+.cal-side h3 { font-size: 13.5px; font-weight: 600; margin: 0 0 8px; }
+.wd-row { display: grid; grid-template-columns: 36px 1fr 74px; gap: 10px; align-items: center; margin-bottom: 7px; font-size: 12.5px; }
+.wd-row .lbl { color: var(--text-2); }
+.wd-bar { display: flex; height: 18px; background: var(--page); border: 1px solid var(--ring); border-radius: 5px; overflow: hidden; }
+.wd-bar div + div { border-left: 1px solid var(--surface); }
+.wd-row .val { text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.wd-row.free .lbl, .wd-row.free .val { color: var(--good-text); font-weight: 600; }
+@media (max-width: 640px) {
+  .cal { grid-template-columns: 44px repeat(7, minmax(0, 1fr)); }
+  .cal-day { height: 38px; }
+  .cal-sum { grid-column: 2 / -1; padding: 0 0 6px; }
+}
 @media (max-width: 640px) {
   .feed-row { grid-template-columns: 40px 1fr; }
   .feed-bar { grid-column: 2; }
@@ -217,11 +261,16 @@ td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
   <header>
     <h1>runlab</h1>
     <div class="meta" id="meta"></div>
+    <div class="refresh-box">
+      <span class="refresh-msg" id="refresh-msg" role="status"></span>
+      <button class="linkbtn" id="refresh" type="button" title="Fetch new activities from Garmin and Lyfta"><span class="spin" aria-hidden="true"></span><span class="lbl">Refresh</span></button>
+    </div>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="Sport">
     <button role="tab" data-tab="running" id="t-running" aria-controls="tab-running">Running</button>
     <button role="tab" data-tab="strength" id="t-strength" aria-controls="tab-strength">Strength</button>
+    <button role="tab" data-tab="calendar" id="t-calendar" aria-controls="tab-calendar">Calendar</button>
   </nav>
 
   <div class="filters" role="toolbar" aria-label="Filters">
@@ -270,6 +319,11 @@ td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
     </div>
     <section class="card" id="c-lifts"></section>
     <section class="card" id="c-sessions"></section>
+  </div>
+
+  <div class="tab-panel" id="tab-calendar" role="tabpanel" aria-labelledby="t-calendar" hidden>
+    <section class="tiles" id="cal-tiles" aria-label="Training calendar summary"></section>
+    <section class="card" id="c-cal"></section>
   </div>
 </div>
 <div class="tip" id="tip" role="status"></div>
@@ -587,6 +641,7 @@ function render() {
   $("#fg-where").hidden = state.tab !== "running";
   hideTip();
   if (state.tab === "strength") { renderStrength(); return; }
+  if (state.tab === "calendar") { renderCalendar(); return; }
   const runs = filtered();
   const [d0, d1] = domain(runs);
   renderTiles(runs, d0, d1);
@@ -597,6 +652,11 @@ function render() {
 }
 
 function renderMeta() {
+  if (state.tab === "calendar") {
+    const last = DATA.last_sync ? new Date(DATA.last_sync).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "never";
+    $("#meta").textContent = `Every session from your watch and Lyfta, one square per day · last sync ${last}`;
+    return;
+  }
   if (state.tab === "strength" && DATA.lifts) {
     const ws = DATA.lifts.workouts, last = DATA.last_sync ? new Date(DATA.last_sync).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "never";
     $("#meta").textContent = `${ws.length} lifting sessions since ${new Date(ws[0].start).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} · from Lyfta · last sync ${last}`;
@@ -1354,6 +1414,214 @@ function renderSessions(ws) {
   }
 }
 
+
+// ================================================================== CALENDAR
+const CAL_SPORTS = [
+  { key: "running", label: "Running", color: "--s1" },
+  { key: "strength", label: "Lifting", color: "--s2" },
+  { key: "swimming", label: "Swimming", color: "--s3" },
+  { key: "other", label: "Other", color: "--s-other" },
+];
+const calSport = k => CAL_SPORTS.find(s => s.key === k) || CAL_SPORTS[3];
+const dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const midnight = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const calCap = s => s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ") : s;
+
+// Every session keyed by local day. Lyfta workouts stand in for the Garmin strength
+// recording they were matched to, so one gym session never counts twice.
+function calendarSessions() {
+  const days = new Map();
+  const add = (start, sport, title, minutes) => {
+    const d = new Date(start), k = dayKey(d);
+    if (!days.has(k)) days.set(k, []);
+    days.get(k).push({ t: +d, sport, title, minutes: minutes || 0 });
+  };
+  for (const r of DATA.runs)
+    add(r.start, "running", `${fmt(r.km, 1)} km ${r.type && r.type !== "unknown" ? r.type + " " : ""}run${r.treadmill ? " (treadmill)" : ""}`, (r.moving_s || 0) / 60);
+  const lifts = DATA.lifts ? DATA.lifts.workouts : [];
+  const linked = new Set(lifts.map(w => w.garmin).filter(Boolean));
+  for (const w of lifts) add(w.start, "strength", w.title || "Workout", w.minutes);
+  for (const o of DATA.other) {
+    const strength = o.sport === "training" && ["strength_training", "generic", null, undefined].includes(o.sub_sport);
+    if (strength && linked.has(o.id)) continue;
+    if (strength && lifts.some(w => Math.abs(+new Date(w.start) - +new Date(o.start)) < 3 * 3600000)) continue;
+    const sport = strength ? "strength" : o.sport === "swimming" ? "swimming" : "other";
+    const name = o.sport === "swimming" ? (o.sub_sport === "open_water" ? "Open-water swim" : "Pool swim") : (o.name || calCap(o.sub_sport && o.sub_sport !== "generic" ? o.sub_sport : o.sport));
+    add(o.start, sport, name, o.minutes);
+  }
+  for (const list of days.values()) list.sort((a, b) => a.t - b.t);
+  return days;
+}
+
+function calendarRange(days) {
+  const today = midnight(new Date());
+  let from;
+  if (state.range === "all") {
+    const keys = [...days.keys()].sort();
+    from = keys.length ? new Date(keys[0] + "T00:00") : addDays(today, -27);
+  } else from = addDays(today, -(+state.range - 1));
+  return { from, to: today, start: mondayOf(from), end: addDays(mondayOf(today), 6) };
+}
+
+function renderCalendar() {
+  const days = calendarSessions();
+  const { from, to, start, end } = calendarRange(days);
+  const sportsOf = list => [...new Set(list.map(s => s.sport))].sort((a, b) => CAL_SPORTS.findIndex(s => s.key === a) - CAL_SPORTS.findIndex(s => s.key === b));
+
+  // ---- stats over [from, to]
+  let nDays = 0, active = 0, doubles = 0, minutes = 0, gap = 0, best = { n: 0, end: null };
+  const wd = WEEKDAYS.map(() => ({ days: 0, active: 0, sports: {} }));
+  const used = new Set();
+  for (let d = new Date(from); +d <= +to; d = addDays(d, 1)) {
+    const list = days.get(dayKey(d)) || [], i = (d.getDay() + 6) % 7;
+    nDays++; wd[i].days++;
+    if (list.length) {
+      active++; wd[i].active++;
+      const sp = sportsOf(list);
+      if (sp.length > 1) doubles++;
+      sp.forEach(s => { used.add(s); wd[i].sports[s] = (wd[i].sports[s] || 0) + 1; });
+      minutes += list.reduce((a, s) => a + s.minutes, 0);
+      gap = 0;
+    } else if (++gap > best.n) best = { n: gap, end: new Date(d) };
+  }
+  const weeks = nDays / 7;
+
+  // ---- tiles
+  const box = $("#cal-tiles"); box.replaceChildren();
+  const tiles = [
+    { k: "Active days", v: fmt(active), u: `of ${nDays}`, d: `${fmt(active / nDays * 100)} % of days` },
+    { k: "Active days a week", v: fmt(active / weeks, 1), u: "/ 7", d: `${fmt((nDays - active) / weeks, 1)} rest days a week` },
+    { k: "Training a week", v: hms(minutes / weeks * 60), d: "all sports together" },
+    { k: "Two-sport days", v: fmt(doubles), d: doubles ? "e.g. lift + run on one day" : "never doubled up" },
+    { k: "Longest break", v: fmt(best.n), u: best.n === 1 ? "day" : "days", d: best.end ? `ending ${dayLabel(best.end)}` : "no breaks" },
+  ];
+  for (const t of tiles) {
+    const d = el("div", { cls: "tile" }, box);
+    el("div", { cls: "k", text: t.k }, d);
+    const v = el("div", { cls: "v", text: t.v }, d);
+    if (t.u) el("small", { text: t.u }, v);
+    el("div", { cls: "d", text: t.d }, d);
+  }
+
+  // ---- calendar card
+  const legendSports = CAL_SPORTS.filter(s => used.has(s.key));
+  const body = card("c-cal", "Training calendar",
+    "One square per day, coloured by sport; a day with two sports is split. Hover a day for its sessions.",
+    [...legendSports.map(s => ({ key: "key-rect", style: `background:var(${s.color})`, label: s.label })),
+     { key: "key-rect", style: "background:var(--page);box-shadow:inset 0 0 0 1px var(--axis)", label: "Rest" }],
+    () => ({ head: [{ label: "Day" }, { label: "Sessions" }, { label: "Minutes", num: true }],
+      rows: [...days.entries()].filter(([k]) => k >= dayKey(from) && k <= dayKey(to)).sort((a, b) => a[0] < b[0] ? 1 : -1)
+        .map(([k, list]) => [new Date(k + "T00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }),
+          list.map(s => `${calSport(s.sport).label}: ${s.title}`).join(" · "), fmt(list.reduce((a, s) => a + s.minutes, 0))]) }));
+  const wrap = el("div", { cls: "cal-wrap" }, body);
+  const grid = el("div", { cls: "cal", role: "grid", "aria-label": "Training calendar" }, wrap);
+  el("div", {}, grid);
+  WEEKDAYS.forEach(w => el("div", { cls: "cal-head", text: w.slice(0, 2) }, grid));
+  el("div", {}, grid);
+  const todayKey = dayKey(to);
+  let lastMonth = null;
+  for (let w = new Date(start); +w <= +end; w = addDays(w, 7)) {
+    const sunday = addDays(w, 6), monthStart = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(w, i)).find(d => d.getDate() === 1);
+    const showMonth = lastMonth === null || monthStart;
+    el("div", { cls: `cal-wk${showMonth ? " month" : ""}`, text: showMonth ? (monthStart || sunday).toLocaleDateString(undefined, { month: "short" }) : "" }, grid);
+    lastMonth = (monthStart || w).getMonth();
+    let wkActive = 0, wkMin = 0;
+    const wkSports = {};
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(w, i), k = dayKey(d), list = days.get(k) || [];
+      const future = +d > +to, out = +d < +from;
+      const cell = el("div", { cls: `cal-day${list.length ? " on" : ""}${k === todayKey ? " today" : ""}${future ? " future" : ""}${out ? " out" : ""}`,
+        role: "gridcell", tabindex: future ? null : 0 }, grid);
+      const dateTxt = d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+      el("span", { cls: "n", text: d.getDate() === 1 ? d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) : String(d.getDate()) }, cell);
+      if (list.length) {
+        const sp = sportsOf(list), bands = el("div", { cls: "bands" }, cell);
+        sp.forEach(s => el("div", { style: `background:var(${calSport(s).color})` }, bands));
+        if (list.length > 1) el("span", { cls: "cnt", text: `×${list.length}` }, cell);
+        if (!out) { wkActive++; wkMin += list.reduce((a, s) => a + s.minutes, 0); sp.forEach(s => { wkSports[s] = (wkSports[s] || 0) + 1; }); }
+      }
+      cell.setAttribute("aria-label", `${dateTxt}: ${list.length ? list.map(s => `${calSport(s.sport).label}, ${s.title}`).join("; ") : future ? "upcoming" : "rest day"}`);
+      if (future) continue;
+      const tipRows = () => list.length
+        ? list.map(s => ({ key: "rect", color: `var(${calSport(s.sport).color})`, name: `${new Date(s.t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })} ${s.title}`, value: s.minutes ? `${fmt(s.minutes)} min` : "" }))
+        : [{ name: "Rest day", value: "" }];
+      cell.addEventListener("mouseenter", e => showTip(e, dateTxt, tipRows()));
+      cell.addEventListener("mousemove", moveTip);
+      cell.addEventListener("mouseleave", hideTip);
+      cell.addEventListener("focus", e => showTip(e, dateTxt, tipRows()));
+      cell.addEventListener("blur", hideTip);
+    }
+    const sum = el("div", { cls: "cal-sum" }, grid);
+    if (+w > +to) continue;
+    el("b", { text: `${wkActive} day${wkActive === 1 ? "" : "s"}` }, sum);
+    sum.appendChild(document.createTextNode(wkMin ? ` · ${hms(wkMin * 60)}` : ""));
+  }
+
+  // ---- weekday pattern
+  const side = el("div", { cls: "cal-side" }, wrap);
+  el("h3", { text: "Which weekdays you train" }, side);
+  el("div", { cls: "sub", text: "Share of each weekday with a session in this period, split by sport. The emptiest days are where you have room." }, side);
+  const minShare = Math.min(...wd.map(x => x.days ? x.active / x.days : 1));
+  wd.forEach((x, i) => {
+    const share = x.days ? x.active / x.days : 0, free = x.days && share === minShare && share < 0.5;
+    const row = el("div", { cls: `wd-row${free ? " free" : ""}` }, side);
+    el("span", { cls: "lbl", text: WEEKDAYS[i] }, row);
+    const bar = el("div", { cls: "wd-bar", role: "img", "aria-label": `${WEEKDAYS[i]}: trained ${x.active} of ${x.days}` }, row);
+    const total = Object.values(x.sports).reduce((a, b) => a + b, 0);
+    for (const s of CAL_SPORTS) if (x.sports[s.key]) el("div", { style: `width:${share * 100 * x.sports[s.key] / total}%;background:var(${s.color})`, title: `${s.label}: ${x.sports[s.key]}×` }, bar);
+    el("span", { cls: "val", text: `${x.active} of ${x.days}` }, row);
+  });
+  const ins = el("div", { cls: "insights" }, side);
+  const ranked = wd.map((x, i) => ({ i, share: x.days ? x.active / x.days : 1 })).sort((a, b) => a.share - b.share);
+  const open = ranked.filter(r => r.share < 0.5).slice(0, 2);
+  if (open.length) insight(ins, "Room to add:", `${open.map(r => WEEKDAYS[r.i]).join(" and ")} — trained on ${open.map(r => fmt(r.share * 100) + " %").join(" and ")} of them.`);
+  else insight(ins, "Full schedule:", "every weekday has a session at least half the time.");
+  const restPerWeek = (nDays - active) / weeks;
+  insight(ins, "Rest:", `${fmt(restPerWeek, 1)} days a week with nothing. ${restPerWeek >= 2.5 ? "There is room for one more session a week." : restPerWeek >= 1.5 ? "One or two rest days is a sound minimum; add by doubling up rather than dropping rest." : "Little rest left: add load by making sessions longer, not more of them."}`, restPerWeek < 1.5);
+  if (doubles) insight(ins, "Doubles:", `${doubles} day${doubles === 1 ? "" : "s"} with two sports. Pairing a lift with an easy run frees up a whole day.`);
+}
+
+// ================================================================== REFRESH (sync via `runlab serve`)
+function initRefresh() {
+  const btn = $("#refresh"), lbl = $("#refresh .lbl"), msg = $("#refresh-msg"), box = $(".refresh-box");
+  const say = (text, warn) => { msg.replaceChildren(); msg.className = `refresh-msg${warn ? " warn" : ""}`; if (text) msg.append(...text); };
+  const code = t => el("code", { text: t });
+  const busy = on => { btn.disabled = on; lbl.textContent = on ? "Syncing…" : "Refresh"; };
+  const clearLog = () => { const old = $(".refresh-log"); if (old) old.remove(); };
+  if (!location.protocol.startsWith("http")) {
+    btn.addEventListener("click", () => say(["Opened from disk, so it can't sync. Run ", code("runlab serve"), " and use the page it opens."], true));
+    return;
+  }
+  const finish = s => {
+    busy(false);
+    if (s.code === 0) { say(["Synced. Reloading…"]); location.reload(); return; }
+    say([`Sync finished with problems (exit ${s.code}). `], true);
+    const again = el("button", { cls: "linkbtn", type: "button", text: "Reload anyway" }, msg);
+    again.addEventListener("click", () => location.reload());
+    clearLog();
+    const d = el("details", { cls: "refresh-log" }, box);
+    el("summary", { text: "Show sync output" }, d);
+    el("pre", { text: s.log || "(no output)" }, d);
+  };
+  const poll = async () => {
+    try {
+      const s = await (await fetch("api/status", { cache: "no-store" })).json();
+      if (s.running) setTimeout(poll, 1500); else finish(s);
+    } catch { busy(false); say(["Lost the connection to ", code("runlab serve"), ". Is it still running?"], true); }
+  };
+  btn.addEventListener("click", async () => {
+    busy(true); clearLog(); say(["Fetching from Garmin and Lyfta…"]);
+    try {
+      const r = await fetch("api/sync", { method: "POST" });
+      if (!r.ok && r.status !== 409) throw new Error(String(r.status));
+      poll();
+    } catch { busy(false); say(["Can't reach ", code("runlab serve"), ". Start it again and reload this page."], true); }
+  });
+  fetch("api/status", { cache: "no-store" }).then(r => r.json()).then(s => { if (s.running) { busy(true); say(["Sync in progress…"]); poll(); } }).catch(() => {});
+}
+
 function bindSeg(id, key, after) {
   const seg = document.getElementById(id);
   const sync = () => seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === state[key])));
@@ -1363,6 +1631,7 @@ function bindSeg(id, key, after) {
 function boot() {
   if (!DATA) { document.body.textContent = "No data: run `runlab dashboard`."; return; }
   applyTheme();
+  initRefresh();
   bindSeg("f-range", "range", render);
   bindSeg("f-where", "where", render);
   bindSeg("f-theme", "theme", () => { applyTheme(); render(); });

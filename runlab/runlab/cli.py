@@ -1,4 +1,4 @@
-"""Command line: runlab [--config PATH] {sync, reparse, analyze, runs, lifts, strength, zones, dashboard, status, show}."""
+"""Command line: runlab [--config PATH] {sync, reparse, analyze, runs, lifts, strength, zones, dashboard, serve, status, show}."""
 from __future__ import annotations
 
 import argparse
@@ -117,6 +117,24 @@ def cmd_dashboard(cfg: Config, args) -> int:
     if not args.no_open:
         import webbrowser
         webbrowser.open(path.resolve().as_uri())
+    return 0
+
+
+def cmd_serve(cfg: Config, args) -> int:
+    from .dashboard.server import make_server
+    path = build_dashboard(cfg)
+    server = make_server(path.parent, Path(args.config).resolve(), port=args.port)
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    print(f"dashboard: {url}  (Refresh button syncs; Ctrl+C to stop)")
+    if not args.no_open:
+        import webbrowser
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
     return 0
 
 
@@ -397,6 +415,11 @@ def build_parser() -> argparse.ArgumentParser:
     d = sub.add_parser("dashboard", help="build the local HTML dashboard and open it")
     d.add_argument("--no-open", action="store_true", help="only build it, don't open the browser")
     d.set_defaults(func=cmd_dashboard)
+
+    sv = sub.add_parser("serve", help="serve the dashboard locally, with a Refresh button that syncs")
+    sv.add_argument("--port", type=int, default=8765, help="port on 127.0.0.1 (default 8765)")
+    sv.add_argument("--no-open", action="store_true", help="don't open the browser")
+    sv.set_defaults(func=cmd_serve)
 
     lf = sub.add_parser("lifts", help="recent Lyfta lifting workouts")
     lf.add_argument("-n", type=int, default=20, help="how many recent workouts to list")

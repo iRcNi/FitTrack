@@ -108,12 +108,12 @@ def _runs(conn: sqlite3.Connection) -> list[dict[str, Any]]:
 
 
 def _other_activities(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    """Non-running activities, for weekly training time."""
+    """Non-running activities, for weekly training time and the calendar."""
     return [
-        {"start": r["start_time_utc"], "sport": r["sport"] or "other",
+        {"id": r["activity_id"], "name": r["name"], "start": r["start_time_utc"], "sport": r["sport"] or "other",
          "sub_sport": r["sub_sport"], "minutes": _num((r["timer_s"] or r["elapsed_s"] or 0) / 60, 1)}
         for r in conn.execute(
-            "SELECT sport, sub_sport, start_time_utc, timer_s, elapsed_s FROM activities "
+            "SELECT activity_id, name, sport, sub_sport, start_time_utc, timer_s, elapsed_s FROM activities "
             "WHERE sport != 'running' ORDER BY start_time_utc")
     ]
 

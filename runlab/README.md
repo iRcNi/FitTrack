@@ -21,7 +21,7 @@ Later phases (training load, training plan) read from what these store.
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 cp config.example.toml config.toml
-pytest                                                 # 88 tests, synthetic data, no network
+pytest                                                 # 91 tests, synthetic data, no network
 ```
 
 ## Usage
@@ -39,6 +39,7 @@ runlab analyze --force           # recompute all after changing [analysis] setti
 runlab runs -n 30                # table: pace, HR, power, EF, decoupling, dew point, type, verdict
 runlab zones                     # heart-rate zones in use (--refresh reads them from Garmin now)
 runlab dashboard                 # build the dashboard and open it in your browser
+runlab serve                     # dashboard at http://127.0.0.1:8765 with a Refresh (sync) button
 runlab sync --lifts-only         # only Lyfta (sync also does it when [lyfta] enabled = true)
 runlab lifts --detail            # lifting sessions: verdict, PRs, HR; --detail lists each exercise
 runlab strength                  # per-exercise progress, weekly sets per muscle, leg work before runs
