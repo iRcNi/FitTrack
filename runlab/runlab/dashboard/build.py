@@ -195,6 +195,17 @@ def _lifts(conn: sqlite3.Connection, cfg: Config) -> dict[str, Any] | None:
                       "target_sets": 10}}
 
 
+def _today(conn: sqlite3.Connection, cfg: Config) -> dict[str, Any] | None:
+    """Readiness and ranked options (None if the model fails: the rest of the page still builds)."""
+    from ..readiness.today import compute
+    try:
+        return compute(conn, cfg)
+    except Exception as exc:
+        import logging
+        logging.getLogger("runlab.dashboard").warning("Today tab skipped: %s", exc)
+        return None
+
+
 def build_dashboard(cfg: Config) -> Path:
     """Write the dashboard and return the path of index.html."""
     out_dir = cfg.data_dir / "dashboard"
@@ -235,6 +246,7 @@ def build_dashboard(cfg: Config) -> Path:
             "other": _other_activities(conn),
             "zones": _zones(conn, cfg.athlete),
             "lifts": _lifts(conn, cfg),
+            "today": _today(conn, cfg),
         }
     finally:
         conn.close()

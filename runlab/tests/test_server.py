@@ -16,7 +16,8 @@ def served(tmp_path):
     cfg = tmp_path / "config.toml"
     cfg.write_text("")
     server = make_server(tmp_path, cfg, port=0,
-                         command=[sys.executable, "-c", "import time; time.sleep(0.3); print('new 2')"])
+                         command=[sys.executable, "-c", "import time; time.sleep(0.3); print('new 2')"],
+                         today=lambda: {"views": [{"label": "now"}]})
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield server.server_address[1]
     server.shutdown()
@@ -53,3 +54,8 @@ def test_other_sites_cannot_trigger_a_sync(served):
     assert call(port, "POST", "/api/sync")[0] == 403                    # no Origin: not from a page
     assert call(port, "GET", "/api/status", {"Host": "evil.example"})[0] == 403   # DNS rebinding
     assert json.loads(call(port, "GET", "/api/status")[1])["started"] is None
+
+
+def test_today_is_computed_on_request(served):
+    status, body = call(served, "GET", "/api/today")
+    assert status == 200 and json.loads(body)["views"][0]["label"] == "now"

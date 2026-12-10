@@ -217,6 +217,46 @@ td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .outcome-bar div { border-radius: 4px; }
 .feed-detail { padding: 0 12px 10px; }
 .more { margin-top: 10px; }
+/* today */
+.body-wrap { display: flex; flex-wrap: wrap; gap: 16px 40px; align-items: flex-start; }
+.body-state { min-width: 210px; }
+.body-state .k { color: var(--text-2); font-size: 13px; }
+.body-big { display: flex; align-items: center; gap: 10px; font-size: 26px; font-weight: 650; margin: 4px 0 2px; }
+.body-big i { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-style: normal; font-size: 14px; font-weight: 700; color: #fff; }
+.body-big.good i { background: var(--good); }
+.body-big.ok i { background: var(--warning); color: #0b0b0b; }
+.body-big.off i { background: var(--serious); color: #0b0b0b; }
+.signals { flex: 1; min-width: min(100%, 320px); display: grid; gap: 6px; }
+.signal { display: grid; grid-template-columns: 110px 24px 1fr; gap: 8px; align-items: baseline; font-size: 13px; }
+.signal .sig-name { color: var(--text-2); }
+.signal .sig-pts { font-weight: 700; text-align: center; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.signal.neg .sig-pts { color: var(--serious-text); }
+.signal.pos .sig-pts { color: var(--good-text); }
+.fits { display: flex; flex-direction: column; gap: 6px; }
+.fit { display: grid; grid-template-columns: 92px 1fr minmax(160px, 300px); gap: 14px; align-items: center;
+  padding: 10px 12px; border: 1px solid var(--ring); border-radius: 10px; background: var(--page); }
+.fit.go { box-shadow: inset 3px 0 0 var(--good); }
+.fit.caution { box-shadow: inset 3px 0 0 var(--warning); }
+.fit.wait { box-shadow: inset 3px 0 0 var(--serious); opacity: 0.85; }
+.fit-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.fit-title b { font-weight: 600; }
+.fit-why { font-size: 13px; margin-top: 2px; }
+.knock { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 12.5px; margin-top: 4px; }
+.knock-item { font-weight: 600; }
+.knock-item.wait { color: var(--serious-text); }
+.knock-item.caution { color: var(--text); text-decoration: underline dotted var(--warning) 2px; text-underline-offset: 3px; }
+.knock-ok { color: var(--good-text); }
+.fit-muscles { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.mchip { font-size: 11.5px; padding: 1px 7px; border-radius: 5px; background: var(--surface); border: 1px solid var(--ring);
+  white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mchip.good { box-shadow: inset 3px 0 0 var(--good); }
+.mchip.ok { box-shadow: inset 3px 0 0 var(--warning); }
+.mchip.off { box-shadow: inset 3px 0 0 var(--serious); }
+@media (max-width: 760px) {
+  .fit { grid-template-columns: 1fr; gap: 6px; }
+  .fit-muscles { justify-content: flex-start; }
+}
 /* calendar */
 .cal-wrap { display: flex; flex-wrap: wrap; gap: 20px 36px; align-items: flex-start; }
 .cal { display: grid; grid-template-columns: 58px repeat(7, 48px) minmax(110px, auto); gap: 5px; align-items: center; }
@@ -268,6 +308,7 @@ td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
   </header>
 
   <nav class="tabs" role="tablist" aria-label="Sport">
+    <button role="tab" data-tab="today" id="t-today" aria-controls="tab-today">Today</button>
     <button role="tab" data-tab="running" id="t-running" aria-controls="tab-running">Running</button>
     <button role="tab" data-tab="strength" id="t-strength" aria-controls="tab-strength">Strength</button>
     <button role="tab" data-tab="calendar" id="t-calendar" aria-controls="tab-calendar">Calendar</button>
@@ -287,6 +328,12 @@ td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
     <div class="seg" id="f-theme" aria-label="Theme">
       <button data-v="auto">Auto</button><button data-v="light">Light</button><button data-v="dark">Dark</button>
     </div>
+  </div>
+
+  <div class="tab-panel" id="tab-today" role="tabpanel" aria-labelledby="t-today" hidden>
+    <section class="card" id="c-body" aria-label="Whole-body state"></section>
+    <section class="card" id="c-fits"></section>
+    <section class="card" id="c-recovery"></section>
   </div>
 
   <div class="tab-panel" id="tab-running" role="tabpanel" aria-labelledby="t-running">
@@ -312,7 +359,6 @@ td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 
   <div class="tab-panel" id="tab-strength" role="tabpanel" aria-labelledby="t-strength" hidden>
     <section class="tiles" id="lift-tiles" aria-label="Strength summary"></section>
-    <section class="card" id="c-recovery"></section>
     <div class="grid2">
       <section class="card" id="c-radar"></section>
       <section class="card" id="c-region-weeks"></section>
@@ -390,7 +436,7 @@ function mondayOf(d) {
 const store = (() => { try { return window.localStorage; } catch { return null; } })();
 const saved = k => { try { return store && store.getItem("runlab." + k); } catch { return null; } };
 const save = (k, v) => { try { store && store.setItem("runlab." + k, v); } catch { /* private mode */ } };
-const state = { range: saved("range") || "84", where: saved("where") || "all", theme: saved("theme") || "auto", sel: null, sort: { key: "start", dir: -1 }, tab: (location.hash.slice(1) || saved("tab") || "running") };
+const state = { range: saved("range") || "84", where: saved("where") || "all", theme: saved("theme") || "auto", sel: null, sort: { key: "start", dir: -1 }, tab: (location.hash.slice(1) || saved("tab") || "today") };
 
 const isDark = () => state.theme === "dark" || (state.theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
 function applyTheme() {
@@ -634,14 +680,18 @@ function renderTable(container, { head, rows }) {
 // ------------------------------------------------------------------ render all
 function render() {
   if (state.tab === "strength" && !DATA.lifts) state.tab = "running";
+  if (state.tab === "today" && !DATA.today) state.tab = "running";
   renderMeta();
   document.querySelectorAll(".tab-panel").forEach(p => { p.hidden = p.id !== "tab-" + state.tab; });
   document.querySelectorAll(".tabs button").forEach(b => { const on = b.dataset.tab === state.tab; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
   $("#t-strength").hidden = !DATA.lifts;
+  $("#t-today").hidden = !DATA.today;
   $("#fg-where").hidden = state.tab !== "running";
+  $(".filters").hidden = state.tab === "today";
   hideTip();
   if (state.tab === "strength") { renderStrength(); return; }
   if (state.tab === "calendar") { renderCalendar(); return; }
+  if (state.tab === "today") { renderToday(); return; }
   const runs = filtered();
   const [d0, d1] = domain(runs);
   renderTiles(runs, d0, d1);
@@ -652,6 +702,12 @@ function render() {
 }
 
 function renderMeta() {
+  if (state.tab === "today" && DATA.today) {
+    const at = new Date(DATA.today.generated).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    $("#meta").textContent = `Worked out at ${at} from your sessions, Garmin sleep and HRV, and your Lyfta program` +
+      (DATA.today.program.length ? ` (${DATA.today.program.map(p => p.title.replace(/ \(.*\)$/, "")).join(", ")})` : "");
+    return;
+  }
   if (state.tab === "calendar") {
     const last = DATA.last_sync ? new Date(DATA.last_sync).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "never";
     $("#meta").textContent = `Every session from your watch and Lyfta, one square per day · last sync ${last}`;
@@ -1050,47 +1106,37 @@ function groupSets(ws) {
   return out;
 }
 
-// ---------------------------------------------------------------- recovery model
-// Each set leaves fatigue on its muscles (x intensity: how close the lift was to your best);
-// runs load the legs by duration and type. Fatigue fades exponentially and reaches ~10 %
-// after the muscle's recovery time. Recovery % = 1 - fatigue / one hard session (6 sets).
-const RUN_LOAD = {
-  perHalfHour: { recovery: 0.4, easy: 0.55, long: 0.8, tempo: 1.0, threshold: 1.1, intervals: 1.2, race: 1.5, unknown: 0.55 },
-  groups: { quads: 1, calves: 1, hamstrings: 0.6, glutes: 0.6 },
-};
-function recoveryNow(now = Date.now()) {
-  const m = MODEL(), fat = {}, src = {}, lastLift = {};
+// ---------------------------------------------------------------- recovery (live)
+// The load model is in Python (runlab/readiness): every lift, run and swim of the last two
+// weeks arrives as per-muscle load. Here it only fades with time, so the rings stay live:
+// fatigue reaches ~10 % after the muscle's recovery time; recovered % = 1 - fatigue / 6 sets.
+function liveRecovery(now = Date.now()) {
+  const m = DATA.today.model, fat = {}, src = {}, lastLift = {};
   const tauOf = g => (m.recovery_hours[g] || 48) / Math.LN10;
-  const add = (g, load, t, label) => {
-    const hours = (now - t) / 3600000;
-    if (hours < 0 || load <= 0) return;
-    const f = load * Math.exp(-hours / tauOf(g));
-    fat[g] = (fat[g] || 0) + f;
-    if (f > 0.05) (src[g] = src[g] || []).push({ label, f, t });
-  };
-  for (const w of DATA.lifts.workouts) {
-    const t = +new Date(w.start) + (w.minutes || 60) * 60000;
-    for (const e of w.exercises) {
-      for (const g of [...e.groups, ...(e.syn || [])]) lastLift[g] = Math.max(lastLift[g] || 0, t);
-      if (now - t > 14 * DAY) continue;
-      const k = e.sets * (e.intensity ?? 0.85);
-      e.groups.forEach(g => add(g, k, t, w.title));
-      (e.syn || []).forEach(g => add(g, k * m.synergist, t, w.title));
+  // each session fades at its own speed: lifting soreness over the muscle's full time, endurance work faster
+  const left = (e, g, t) => { const h = (t - +new Date(e.end)) / 3600000; return h < 0 ? 0 : (e.muscles[g] || 0) * Math.exp(-h / (tauOf(g) * (e.scale || 1))); };
+  for (const e of DATA.today.events) {
+    const end = +new Date(e.end);
+    if (e.sport === "strength") for (const g of Object.keys(e.muscles)) lastLift[g] = Math.max(lastLift[g] || 0, end);
+    if (end > now) continue;
+    for (const g of Object.keys(e.muscles)) {
+      const f = left(e, g, now);
+      fat[g] = (fat[g] || 0) + f;
+      if (f > 0.05) (src[g] = src[g] || []).push({ label: e.label, f, t: end });
     }
   }
-  for (const r of DATA.runs) {
-    const t = +dateOf(r) + (r.moving_s || 0) * 1000;
-    if (now - t > 14 * DAY) continue;
-    const k = (r.moving_s || 0) / 1800 * (RUN_LOAD.perHalfHour[r.type] ?? 0.55);
-    for (const [g, share] of Object.entries(RUN_LOAD.groups)) add(g, k * share, t, `${cap1(r.type === "unknown" ? "" : r.type + " ")}run`.trim());
-  }
+  const readyHours = g => {
+    const past = DATA.today.events.filter(e => +new Date(e.end) <= now && e.muscles[g]);
+    for (let h = 0; h < 24 * 14; h++) if (past.reduce((a, e) => a + left(e, g, now + h * 3600000), 0) <= 0.1 * m.session_cap) return h;
+    return 24 * 14;
+  };
   return m.groups.map(g => {
     const f = fat[g] || 0, capF = m.session_cap;
     const pct = Math.round(Math.max(0, Math.min(100, 100 * (1 - f / capF))));
-    const readyIn = f > 0.1 * capF ? tauOf(g) * Math.log(f / (0.1 * capF)) : 0;
+    const readyIn = f > 0.1 * capF ? readyHours(g) : 0;
     const state = pct >= 90 ? "ready" : pct >= 60 ? "recovering" : "fatigued";
     const main = (src[g] || []).sort((a, b) => b.f - a.f)[0] || null;
-    return { g, pct, readyIn, state, main, lastLift: lastLift[g] || null, region: regionOf(g) };
+    return { g, pct, readyIn, state, main, lastLift: lastLift[g] || null, region: m.region[g] || "legs" };
   });
 }
 
@@ -1099,7 +1145,6 @@ function renderStrength() {
   const [d0, d1] = liftDomain();
   const ws = liftsBetween(d0, d1);
   renderLiftTiles(ws, d0, d1);
-  renderRecovery();
   renderRadar();
   renderRegionWeeks(d0, d1);
   renderLiftCards();
@@ -1145,10 +1190,10 @@ const STATE_COLOR = { ready: "--good", recovering: "--warning", fatigued: "--ser
 function renderRecovery() {
   const c = $("#c-recovery"); c.replaceChildren();
   const now = Date.now();
-  const rec = recoveryNow(now);
+  const rec = liveRecovery(now);
   const head = el("div", { cls: "card-head" }, c), t = el("div", {}, head);
-  el("h2", { text: "Recovery right now" }, t);
-  el("div", { cls: "sub", text: "Estimated from what you trained, how heavy it was, and your runs over the last 14 days. Updates live while the page is open." }, t);
+  el("h2", { text: "Muscle recovery right now" }, t);
+  el("div", { cls: "sub", text: "From every session of the last two weeks: lifts (sets × how heavy), runs and swims (duration × effort). Updates live while the page is open." }, t);
   el("span", { cls: "muted small live", text: `● as of ${new Date(now).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` }, head);
 
   // one-line summary per region
@@ -1178,12 +1223,13 @@ function renderRecovery() {
       const st = el("div", { cls: "rec-state" }, txt);
       liftBadge(r.state, st);
       const note = r.state === "ready"
-        ? (r.lastLift ? `lifted ${ago(now - r.lastLift)}` : "not lifted yet")
+        ? (r.lastLift ? `lifted ${ago(now - r.lastLift)}` : "not lifted in 2 weeks")
         : `ready in ~${fmt(Math.max(1, r.readyIn))} h`;
       el("div", { cls: `muted small${r.lastLift && now - r.lastLift > 21 * DAY ? " warn" : ""}`, text: note }, txt);
       const tipRows = [{ name: "Recovered", value: `${fmt(r.pct)} %` },
         { name: "Last lifted", value: r.lastLift ? `${liftDate(new Date(r.lastLift).toISOString())} (${ago(now - r.lastLift)})` : "never" }];
       if (r.main) tipRows.push({ name: "Most fatigue from", value: `${r.main.label}, ${ago(now - r.main.t)}` });
+      if (r.state !== "ready") tipRows.push({ name: "Ready (90 %)", value: `in ~${fmt(Math.max(1, r.readyIn))} h` });
       const show = e => showTip(e, cap1(r.g), tipRows);
       row.addEventListener("pointermove", show); row.addEventListener("focus", show);
       row.addEventListener("pointerleave", hideTip); row.addEventListener("blur", hideTip);
@@ -1414,6 +1460,111 @@ function renderSessions(ws) {
   }
 }
 
+
+// ================================================================== TODAY
+const STATUS = { go: { label: "Go", cls: "good", icon: "✓" }, caution: { label: "Caution", cls: "ok", icon: "!" },
+  wait: { label: "Wait", cls: "off", icon: "✕" } };
+const BODY = {
+  fresh: { label: "Fresh", cls: "good", icon: "✓", text: "Slept and recovered well: hard sessions are fine." },
+  normal: { label: "Normal", cls: "good", icon: "✓", text: "Nothing holding you back today." },
+  tired: { label: "Tired", cls: "ok", icon: "!", text: "Keep today easy or moderate; save hard sessions." },
+  "run down": { label: "Run down", cls: "off", icon: "✕", text: "Rest, or something easy and short." },
+};
+const KIND = { lift: "Lift", run: "Run", swim: "Swim", rest: "Rest" };
+const todayState = { moment: "today" };
+
+function renderToday() {
+  const views = DATA.today.views;
+  const v = views.find(x => x.label === todayState.moment) || views[0];
+  todayState.moment = v.label;
+  renderBody(v);
+  renderFits(v, views);
+  renderRecovery();
+}
+
+function renderBody(v) {
+  const c = $("#c-body"); c.replaceChildren();
+  const b = BODY[v.body.state] || BODY.normal;
+  const wrap = el("div", { cls: "body-wrap" }, c);
+  const left = el("div", { cls: "body-state" }, wrap);
+  el("div", { cls: "k", text: "Your body today" }, left);
+  const big = el("div", { cls: `body-big ${b.cls}` }, left);
+  el("i", { text: b.icon, "aria-hidden": "true" }, big);
+  el("span", { text: b.label }, big);
+  el("div", { cls: "muted small", text: b.text }, left);
+  const list = el("div", { cls: "signals" }, wrap);
+  for (const s of v.body.signals) {
+    const row = el("div", { cls: `signal${s.points < 0 ? " neg" : s.points > 0 ? " pos" : ""}` }, list);
+    el("span", { cls: "sig-name", text: s.name }, row);
+    el("span", { cls: "sig-pts", text: s.points > 0 ? `+${s.points}` : s.points < 0 ? `−${-s.points}` : "·",
+      title: "points toward your body state" }, row);
+    el("span", { text: s.text }, row);
+  }
+  if (!v.body.signals.length) el("div", { cls: "muted", text: "No sleep, HRV or training data yet: run a sync." }, list);
+}
+
+function renderFits(v, views) {
+  const c = $("#c-fits"); c.replaceChildren();
+  const head = el("div", { cls: "card-head" }, c), t = el("div", {}, head);
+  el("h2", { text: "What fits" }, t);
+  const when = new Date(v.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  el("div", { cls: "sub", text: `Your Full Body program and other sports for today, best first, judged for your usual training time (~${when}). Go = the muscles it works are recovered and its intensity suits your body; otherwise the reason says why. Below each: what it would rule out later today and tomorrow (red = would have to wait, dotted = caution).` }, t);
+  const pct = Object.fromEntries(v.muscles.map(m => [m.group, m.pct]));
+  const list = el("div", { cls: "fits" }, c);
+  for (const o of v.options) {
+    const row = el("div", { cls: `fit ${o.status}` }, list);
+    const st = STATUS[o.status];
+    const b = el("span", { cls: `badge ${st.cls}` }, row);
+    el("i", { text: st.icon, "aria-hidden": "true" }, b);
+    el("span", { text: st.label }, b);
+    const mid = el("div", {}, row);
+    const tl = el("div", { cls: "fit-title" }, mid);
+    el("b", { text: o.title }, tl);
+    el("span", { cls: "typechip", text: `${KIND[o.kind] || o.kind} · ${o.intensity}` }, tl);
+    el("div", { cls: "fit-why", text: o.reasons.join(" · ") + (o.better_in ? ` · go in ~${fmt(Math.max(1, o.better_in))} h` : "") }, mid);
+    if (o.notes.length) el("div", { cls: "muted small", text: o.notes.join(" · ") }, mid);
+    if (o.kind !== "rest") knockOn(mid, o);
+    const chips = el("div", { cls: "fit-muscles" }, row);
+    const top = Object.entries(o.profile).filter(([g]) => g in pct).sort((a, b2) => b2[1] - a[1]).slice(0, 4);
+    for (const [g] of top) {
+      const p = pct[g];
+      el("span", { cls: `mchip ${p >= 90 ? "good" : p >= 60 ? "ok" : "off"}`, text: `${g} ${fmt(p)} %`,
+        title: `${cap1(g)}: ${fmt(p)} % recovered ${v.label === "now" ? "now" : v.label}` }, chips);
+    }
+  }
+  if (!DATA.today.program.length) el("div", { cls: "muted small foot", text: "No Lyfta workouts in your program yet: enable [lyfta] and sync." }, c);
+}
+
+// What doing this option would cost: options it pushes to caution / wait later today and tomorrow.
+function knockOn(parent, o) {
+  const line = el("div", { cls: "knock" }, parent);
+  const part = (label, items) => {
+    const p = el("span", { cls: "knock-part" }, line);
+    el("span", { cls: "muted", text: `${label}: ` }, p);
+    if (!items.length) { el("span", { cls: "knock-ok", text: "nothing ruled out" }, p); return; }
+    items.forEach((x, i) => {
+      el("span", { cls: `knock-item ${x.status}`, text: x.title.replace(/ \(.*\)$/, ""), title: `${x.title} would become ${STATUS[x.status].label.toLowerCase()}` }, p);
+      if (i < items.length - 1) p.appendChild(document.createTextNode(", "));
+    });
+  };
+  part("Then later today", o.rules_out_today);
+  part("Tomorrow", o.rules_out_tomorrow);
+}
+
+// Served by `runlab serve`: fetch a fresh assessment so "now" is really now.
+function initTodayLive() {
+  if (!location.protocol.startsWith("http") || !DATA.today) return;
+  const pull = async () => {
+    try {
+      const r = await fetch("api/today", { cache: "no-store" });
+      if (!r.ok) return;
+      DATA.today = await r.json();
+      if (state.tab === "today" && !document.hidden) { renderMeta(); renderToday(); }
+    } catch { /* server stopped: keep what we have */ }
+  };
+  pull();
+  setInterval(pull, 10 * 60000);
+}
 
 // ================================================================== CALENDAR
 const CAL_SPORTS = [
@@ -1646,7 +1797,8 @@ function boot() {
     });
   });
   addEventListener("hashchange", () => { const tab = location.hash.slice(1); if (tab && tab !== state.tab && $("#t-" + tab)) { state.tab = tab; render(); } });
-  setInterval(() => { if (state.tab === "strength" && DATA.lifts && !document.hidden) renderRecovery(); }, 60000);
+  setInterval(() => { if (state.tab === "today" && DATA.today && !document.hidden) renderRecovery(); }, 60000);
+  initTodayLive();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (state.theme === "auto") render(); });
   let w = innerWidth;
   addEventListener("resize", () => { if (Math.abs(innerWidth - w) > 20) { w = innerWidth; render(); } });

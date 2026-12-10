@@ -4,6 +4,7 @@ A page opened straight from disk cannot start a sync, so this small local server
 serves ``data_dir/dashboard`` and adds two endpoints:
 
     GET  /api/status   {"running", "code", "started", "finished", "log"}
+    GET  /api/today    readiness and ranked options computed now (see readiness/today.py)
     POST /api/sync     start `runlab sync` in the background (409 if one is running)
 
 The sync runs as a child process (``python -m runlab --config <path> sync``), so it
@@ -22,7 +23,7 @@ from functools import partial
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 LOG_LIMIT = 20_000
 
@@ -65,6 +66,7 @@ def _now() -> str:
 class Handler(SimpleHTTPRequestHandler):
     job: SyncJob
     allowed_hosts: set[str]
+    today: Callable[[], dict[str, Any]] | None = None
 
     def log_message(self, fmt: str, *args) -> None:      # quiet: only API calls are worth seeing
         if self.path.startswith("/api/"):
@@ -93,6 +95,14 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(HTTPStatus.FORBIDDEN, {"error": "forbidden"})
         elif self.path == "/api/status":
             self._json(HTTPStatus.OK, self.job.status())
+        elif self.path == "/api/today":
+            if self.today is None:
+                self._json(HTTPStatus.NOT_FOUND, {"error": "not available"})
+                return
+            try:
+                self._json(HTTPStatus.OK, self.today())
+            except Exception as exc:                  # a model error must not take the server down
+                self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"{type(exc).__name__}: {exc}"})
         else:
             super().do_GET()
 
@@ -112,12 +122,13 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
 
 
-def make_server(directory: Path, config_path: Path, port: int = 8765,
-                command: list[str] | None = None) -> ThreadingHTTPServer:
+def make_server(directory: Path, config_path: Path, port: int = 8765, command: list[str] | None = None,
+                today: Callable[[], dict[str, Any]] | None = None) -> ThreadingHTTPServer:
     """Server bound to 127.0.0.1; port 0 picks a free one."""
     job = SyncJob(command or [sys.executable, "-m", "runlab", "--config", str(config_path), "sync"],
                   cwd=config_path.parent)
-    handler = type("RunlabHandler", (Handler,), {"job": job, "allowed_hosts": set()})
+    handler = type("RunlabHandler", (Handler,), {"job": job, "allowed_hosts": set(),
+                                                 "today": staticmethod(today) if today else None})
     server = ThreadingHTTPServer(("127.0.0.1", port), partial(handler, directory=str(directory)))
     real = server.server_address[1]
     handler.allowed_hosts = {f"127.0.0.1:{real}", f"localhost:{real}"}

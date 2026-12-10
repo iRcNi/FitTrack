@@ -21,7 +21,7 @@ Later phases (training load, training plan) read from what these store.
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 cp config.example.toml config.toml
-pytest                                                 # 91 tests, synthetic data, no network
+pytest                                                 # 104 tests, synthetic data, no network
 ```
 
 ## Usage
@@ -41,8 +41,10 @@ runlab zones                     # heart-rate zones in use (--refresh reads them
 runlab dashboard                 # build the dashboard and open it in your browser
 runlab serve                     # dashboard at http://127.0.0.1:8765 with a Refresh (sync) button
 runlab sync --lifts-only         # only Lyfta (sync also does it when [lyfta] enabled = true)
+runlab sync --no-wellness        # skip Garmin sleep / HRV / resting HR / Body Battery
 runlab lifts --detail            # lifting sessions: verdict, PRs, HR; --detail lists each exercise
 runlab strength                  # per-exercise progress, weekly sets per muscle, leg work before runs
+runlab today --notes             # body state, which workouts fit today and what each rules out
 ```
 
 `python -m runlab ...` works too. Exit codes: 0 = OK, 1 = some activities failed, 2 = config/setup error.
@@ -229,3 +231,30 @@ runlab/
   lifts/muscles.py          Lyfta muscle ids → muscle groups
 tests/                      synthetic FIT builder, fake APIs, parser/sync/analysis tests
 ```
+
+## Today: what fits now
+
+The **Today** tab (first in the dashboard) and `runlab today` answer "what should I do
+today?". Three parts:
+
+* **Body state** (fresh / normal / tired / run down) from last night's sleep vs Garmin's
+  sleep need, HRV vs your normal band, resting HR vs its 7-day average, overnight Body
+  Battery, and the last 3 days of training load vs your usual. Synced from the Garmin
+  Personal API on every `runlab sync` (table `wellness_days`).
+* **Muscle recovery** from every session of the last two weeks, on one scale
+  (set-equivalents): lifts by sets x how heavy; runs, swims and other sports by
+  duration x effort (heart-rate TRIMP), spread over the muscles each sport uses
+  (`SPORT_MUSCLES` in `lifts/muscles.py`). An easy 40-minute run counts ~2.5 sets on the
+  calves, a tempo ~4, a 2-hour long run about a leg day.
+* **What fits**: your saved Lyfta workouts (`[plan]`, synced into `lift_templates`, so a
+  new program appears by itself) plus easy run, quality run, long run, swim and rest.
+  Each is Go / Caution / Wait from how recovered its muscles are and whether its
+  intensity suits your body state, ranked by what is due (muscles under 10 sets this
+  week, days since you last did it). The day is judged as a whole, at your usual
+  training time. Under each option: what it would **rule out** later the same day and
+  tomorrow (simulated: the options it would push to caution or wait).
+* Endurance fatigue clears faster than lifting soreness: an easy run or swim fades in
+  half a muscle's lifting recovery time, a tempo in 0.65, a long run in 0.8.
+
+A rough model, not a measurement: how you feel wins. With `runlab serve` the tab is
+recomputed on every visit; the file version shows the state at the last build.

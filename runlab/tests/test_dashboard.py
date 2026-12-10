@@ -81,4 +81,9 @@ def test_calendar_tab_and_activity_ids(workspace):
     cfg = synced_workspace(workspace)
     html = (cfg.data_dir / "dashboard" / "index.html").read_text(encoding="utf-8")
     assert 'id="tab-calendar"' in html and "function renderCalendar" in html
+    today = embedded(html)["today"]
+    assert [v["label"] for v in today["views"]] == ["today"]
+    assert all("rules_out_tomorrow" in o for o in today["views"][0]["options"])
+    assert {o["key"] for o in today["views"][0]["options"]} >= {"run:easy", "run:quality", "run:long", "swim", "rest"}
+    assert isinstance(today["events"], list) and today["model"]["session_cap"] == 6.0
     assert all({"id", "name", "start", "sport"} <= set(o) for o in embedded(html)["other"])

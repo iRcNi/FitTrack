@@ -4,6 +4,10 @@
   variable named by ``[lyfta] api_key_env`` (default LYFTA_API_KEY).
 * GET /api/v1/workouts?limit=1..100&page=N[&from=YYYY-MM-DD&to=YYYY-MM-DD]
   returns detailed workouts (exercises and sets), with ``total_pages``.
+* GET /api/v1/templates (cards) and /api/v1/templates/{id} (``data.exercises[]``
+  with ``exercise_id``, ``excercise_name``, ``sets[]``): your saved workouts.
+* GET /api/v1/exercises/library?search=<name> (``data.results[]``): the whole
+  catalogue, with the same muscle-id fields as /api/v1/exercises.
 * Limits: 60 requests/minute and 5,000/day, so requests are paced at
   ``request_delay_s`` (default 1.1 s) and 429 / 5xx are retried with backoff.
 
@@ -26,6 +30,8 @@ log = logging.getLogger("runlab.lyfta")
 DEFAULT_BASE_URL = "https://my.lyfta.app"
 EXERCISES_PATH = "/api/v1/exercises"
 WORKOUTS_PATH = "/api/v1/workouts"
+TEMPLATES_PATH = "/api/v1/templates"
+LIBRARY_PATH = "/api/v1/exercises/library"
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 MAX_PAGES = 5000
 
@@ -136,3 +142,42 @@ class LyftaClient:
             if len(items) < self.page_size or not fresh:     # last page, or a server that ignores `page`
                 return out
         return out
+
+    def templates(self) -> list[dict[str, Any]]:
+        """Your saved workouts (cards: id, title, exercise_count, date_created, date_updated)."""
+        out: list[dict[str, Any]] = []
+        for page in range(1, MAX_PAGES + 1):
+            payload = self.get(TEMPLATES_PATH, {"limit": self.page_size, "page": page}) or {}
+            items = payload.get("templates") if isinstance(payload, dict) else None
+            if not isinstance(items, list):
+                raise LyftaApiError(200, TEMPLATES_PATH, f"unexpected response: {str(payload)[:200]}")
+            out.extend(t for t in items if isinstance(t, dict) and t.get("id") is not None)
+            total = payload.get("total_pages")
+            if not items or not isinstance(total, int) or page >= total:
+                return out
+        return out
+
+    def template(self, template_id: str) -> dict[str, Any]:
+        """One saved workout with its exercises and planned sets."""
+        payload = self.get(f"{TEMPLATES_PATH}/{template_id}") or {}
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(data, dict) or not isinstance(data.get("exercises"), list):
+            raise LyftaApiError(200, TEMPLATES_PATH, f"unexpected response: {str(payload)[:200]}")
+        return data
+
+    def find_exercise(self, exercise_id: str, name: str | None) -> dict[str, Any] | None:
+        """Catalogue entry for an exercise you have not performed yet (searched by name, matched by id)."""
+        if not name:
+            return None
+        for offset in range(0, 300, 100):
+            payload = self.get(LIBRARY_PATH, {"search": name, "limit": 100, "offset": offset}) or {}
+            data = payload.get("data") if isinstance(payload, dict) else None
+            results = data.get("results") if isinstance(data, dict) else None
+            if not isinstance(results, list):
+                return None
+            for item in results:
+                if isinstance(item, dict) and str(item.get("id")) == str(exercise_id):
+                    return item
+            if not (data.get("pagination") or {}).get("hasMore"):
+                return None
+        return None

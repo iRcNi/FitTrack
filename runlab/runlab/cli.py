@@ -1,4 +1,4 @@
-"""Command line: runlab [--config PATH] {sync, reparse, analyze, runs, lifts, strength, zones, dashboard, serve, status, show}."""
+"""Command line: runlab [--config PATH] {sync, reparse, analyze, runs, lifts, strength, today, zones, dashboard, serve, status, show}."""
 from __future__ import annotations
 
 import argparse
@@ -64,6 +64,20 @@ def _refresh_zones(cfg: Config, fetcher) -> None:
         print(f"warning: could not read heart-rate zones from Garmin: {exc}", file=sys.stderr)
 
 
+def _sync_wellness(cfg: Config, fetcher) -> None:
+    """Sleep, HRV, resting HR and Body Battery (Garmin source only). Never fails the sync."""
+    if not hasattr(fetcher, "fetch_sleep"):
+        return
+    from .wellness import sync_wellness
+    try:
+        result = sync_wellness(cfg, fetcher)
+        print(f"wellness: {result.days} days" + (f"  ({len(result.errors)} lookups failed)" if result.errors else ""))
+        for e in result.errors[:5]:
+            print(f"  ! {e[:160]}", file=sys.stderr)
+    except Exception as exc:
+        print(f"warning: could not read sleep/HRV from Garmin: {exc}", file=sys.stderr)
+
+
 def _lyfta_enabled(cfg: Config) -> bool:
     value = cfg.lyfta.get("enabled", False)
     if not isinstance(value, bool):
@@ -76,7 +90,7 @@ def _sync_lifts(cfg: Config, since=None, force: bool = False) -> int:
     from .lifts.sync import sync_lifts
     result = sync_lifts(cfg, LyftaClient(cfg.lyfta), since=since.date() if since else None, force=force)
     print(f"lifts: new {result.new}  updated {result.updated}  unchanged {result.unchanged}  "
-          f"failed {result.failed}  matched to Garmin {result.matched}")
+          f"failed {result.failed}  matched to Garmin {result.matched}  saved workouts {result.templates}")
     for wid, message in result.errors:
         print(f"  ! lift {wid}: {message}")
     return 1 if result.failed else 0
@@ -88,6 +102,8 @@ def cmd_sync(cfg: Config, args) -> int:
         fetcher = _fetcher(cfg, args.source, args.path)
         code = _report(sync(cfg, fetcher, since=args.since, force=args.force))
         _refresh_zones(cfg, fetcher)
+        if not args.no_wellness:
+            _sync_wellness(cfg, fetcher)
     if args.lifts_only or (_lyfta_enabled(cfg) and not args.no_lifts):
         try:
             code = max(code, _sync_lifts(cfg, args.since, args.force))
@@ -123,7 +139,16 @@ def cmd_dashboard(cfg: Config, args) -> int:
 def cmd_serve(cfg: Config, args) -> int:
     from .dashboard.server import make_server
     path = build_dashboard(cfg)
-    server = make_server(path.parent, Path(args.config).resolve(), port=args.port)
+    from .readiness.today import compute
+
+    def today() -> dict:
+        conn = db.connect(cfg.db_path)
+        try:
+            return compute(conn, cfg)
+        finally:
+            conn.close()
+
+    server = make_server(path.parent, Path(args.config).resolve(), port=args.port, today=today)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"dashboard: {url}  (Refresh button syncs; Ctrl+C to stop)")
     if not args.no_open:
@@ -291,6 +316,44 @@ def cmd_strength(cfg: Config, args) -> int:
     return 0
 
 
+STATUS_MARK = {"go": "GO  ", "caution": "OK? ", "wait": "WAIT"}
+
+
+def _ruled_out(items: list[dict]) -> str:
+    return ", ".join(f"{i['title']}{'' if i['status'] == 'wait' else ' (caution)'}" for i in items)
+
+
+def cmd_today(cfg: Config, args) -> int:
+    from .readiness.today import compute
+    conn = db.connect(cfg.db_path)
+    try:
+        data = compute(conn, cfg)
+    finally:
+        conn.close()
+    view = data["views"][0]
+    at = datetime.fromisoformat(view["at"]).astimezone()
+    body = view["body"]
+    print(f"today ({at:%a %d %b}, judged for {at:%H:%M})  body: {body['state'].upper()}")
+    for s in body["signals"]:
+        print(f"  {s['name']:<14} {'+' if s['points'] > 0 else ''}{s['points'] if s['points'] else ' 0'}  {s['text']}")
+    low = [m for m in view["muscles"] if m["pct"] < 90]
+    if low:
+        print("  muscles not yet ready: " + ", ".join(f"{m['group']} {m['pct']:.0f} %" for m in low))
+    print("\nwhat fits:")
+    for o in view["options"]:
+        better = f"  (go in ~{o['better_in']:.0f} h)" if o["better_in"] else ""
+        print(f"  {STATUS_MARK[o['status']]}  {o['title']:<38} {'; '.join(o['reasons'])}{better}")
+        if o["kind"] != "rest":
+            today = _ruled_out(o["rules_out_today"]) or "nothing"
+            tomorrow = _ruled_out(o["rules_out_tomorrow"]) or "nothing"
+            print(f"        if you do it, rules out  today: {today}  |  tomorrow: {tomorrow}")
+        if args.notes and o["notes"]:
+            print(f"        {'; '.join(o['notes'])}")
+    if not data["program"]:
+        print("\nno Lyfta workouts in your program: check [plan] templates in config.toml and run `runlab sync`")
+    return 0
+
+
 def cmd_reparse(cfg: Config, args) -> int:
     return _report(reparse(cfg, args.ids or None))
 
@@ -395,6 +458,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--force", action="store_true", help="re-download and rebuild even if stored")
     s.add_argument("--no-analyze", action="store_true", help="skip `analyze` after syncing")
     s.add_argument("--no-lifts", action="store_true", help="skip the Lyfta sync")
+    s.add_argument("--no-wellness", action="store_true", help="skip sleep, HRV, resting HR and Body Battery")
     s.add_argument("--lifts-only", action="store_true", help="only sync Lyfta lifting workouts")
     s.set_defaults(func=cmd_sync)
 
@@ -430,6 +494,10 @@ def build_parser() -> argparse.ArgumentParser:
     sg.add_argument("--weeks", type=int, default=6, help="weeks of muscle-group sets to show")
     sg.add_argument("--all", action="store_true", help="include exercises not done recently")
     sg.set_defaults(func=cmd_strength)
+
+    td = sub.add_parser("today", help="whole-body recovery and which workouts fit now")
+    td.add_argument("--notes", action="store_true", help="show notes (when you last did each option)")
+    td.set_defaults(func=cmd_today)
 
     r = sub.add_parser("reparse", help="rebuild from archived FIT files")
     r.add_argument("ids", nargs="*", help="activity ids (default: all)")

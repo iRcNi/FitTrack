@@ -13,7 +13,7 @@ from typing import Any, Iterable
 
 import pandas as pd
 
-SCHEMA_VERSION = 5  # v2: run_metrics, weather; v3: hr_zones, run_assessments; v4/v5: lift_* (CREATE IF NOT EXISTS: upgrades in place)
+SCHEMA_VERSION = 6  # v2: run_metrics, weather; v3: hr_zones, run_assessments; v4/v5: lift_*; v6: wellness_days, lift_templates (CREATE IF NOT EXISTS: upgrades in place)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS activities (
@@ -217,6 +217,41 @@ CREATE TABLE IF NOT EXISTS lift_sync_runs (
     unchanged   INTEGER DEFAULT 0,
     failed      INTEGER DEFAULT 0,
     error       TEXT
+);
+
+CREATE TABLE IF NOT EXISTS wellness_days (      -- Garmin sleep / HRV / resting HR / Body Battery, per morning
+    day             TEXT PRIMARY KEY,  -- local calendar date the night ends on (YYYY-MM-DD)
+    sleep_s         REAL,
+    deep_s          REAL,
+    rem_s           REAL,
+    awake_s         REAL,
+    sleep_score     REAL,
+    sleep_need_s    REAL,
+    sleep_end_utc   TEXT,
+    hrv_night       REAL,              -- last-night average (ms)
+    hrv_week        REAL,
+    hrv_low         REAL,              -- Garmin's balanced band for you
+    hrv_high        REAL,
+    hrv_status      TEXT,
+    rhr             REAL,
+    rhr_7d          REAL,
+    bb_high         REAL,              -- highest Body Battery of the day (usually on waking)
+    bb_last         REAL,
+    bb_last_utc     TEXT,
+    bb_charged      REAL,
+    bb_drained      REAL,
+    raw_json        TEXT NOT NULL,
+    synced_at       TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lift_templates (      -- saved Lyfta workouts: the program you choose from
+    template_id     TEXT PRIMARY KEY,
+    title           TEXT,
+    exercises_json  TEXT NOT NULL,     -- [{exercise_id, name, sets}]
+    date_created    TEXT,
+    date_updated    TEXT,
+    raw_json        TEXT NOT NULL,
+    synced_at       TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sync_runs (

@@ -39,6 +39,7 @@ class LiftSyncResult:
     failed: int = 0
     matched: int = 0
     exercises: int = 0
+    templates: int = 0
     errors: list[tuple[str, str]] = field(default_factory=list)
 
 
@@ -181,6 +182,12 @@ def sync_lifts(cfg: Config, client: Any, *, since: date | None = None, force: bo
                 log.error("failed   lift %s: %s", wid, exc)
         if hasattr(client, "exercises"):
             result.exercises = store_exercises(conn, client.exercises())
+        if hasattr(client, "templates"):
+            try:
+                result.templates = sync_templates(conn, client)
+            except Exception as exc:          # the program is a bonus: never fail the workout sync over it
+                result.errors.append(("templates", f"{type(exc).__name__}: {exc}"))
+                log.warning("lyfta templates failed: %s", exc)
         result.matched = match_garmin(conn, float(cfg.lyfta.get("match_window_min", 120)))
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
@@ -192,6 +199,67 @@ def sync_lifts(cfg: Config, client: Any, *, since: date | None = None, force: bo
         conn.commit()
         conn.close()
     return result
+
+
+def _template_row(data: dict[str, Any]) -> list[dict[str, Any]]:
+    out = []
+    for e in data.get("exercises") or []:
+        if not isinstance(e, dict) or e.get("exercise_id") is None:
+            continue
+        sets = [x for x in e.get("sets") or [] if isinstance(x, dict)]
+        out.append({"exercise_id": str(e["exercise_id"]), "name": _text(e.get("excercise_name") or e.get("exercise_name")),
+                    "sets": max(1, len(sets))})
+    return out
+
+
+def sync_templates(conn: sqlite3.Connection, client: Any) -> int:
+    """Store your saved Lyfta workouts; a template is re-read only when Lyfta says it changed.
+
+    Exercises you have never performed are not in ``/exercises``, so their muscles
+    are looked up in the catalogue. Templates deleted in Lyfta are removed here.
+    Returns the number of templates stored.
+    """
+    cards = client.templates()
+    known = {r["template_id"]: r["date_updated"] for r in conn.execute("SELECT template_id, date_updated FROM lift_templates")}
+    ids = set()
+    for card in cards:
+        tid = str(card["id"])
+        ids.add(tid)
+        updated = _text(card.get("date_updated"))
+        if tid in known and known[tid] == updated:
+            continue
+        data = client.template(tid)
+        with conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO lift_templates (template_id, title, exercises_json, date_created, date_updated, "
+                "raw_json, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (tid, _text(card.get("title") or data.get("title")), json.dumps(_template_row(data)),
+                 _text(card.get("date_created")), updated, db.dumps(data), db.now_iso()))
+    gone = set(known) - ids
+    if gone:
+        with conn:
+            conn.executemany("DELETE FROM lift_templates WHERE template_id = ?", [(g,) for g in gone])
+
+    have = {r[0] for r in conn.execute("SELECT exercise_id FROM lift_exercises")}
+    missing: dict[str, str | None] = {}
+    for r in conn.execute("SELECT exercises_json FROM lift_templates"):
+        for e in json.loads(r[0]):
+            if e["exercise_id"] not in have:
+                missing[e["exercise_id"]] = e["name"]
+    found = []
+    for ex_id, name in missing.items():
+        try:
+            item = client.find_exercise(ex_id, name) if hasattr(client, "find_exercise") else None
+        except Exception as exc:
+            log.warning("could not look up exercise %s %s: %s", ex_id, name, exc)
+            item = None
+        if item is None:
+            log.warning("exercise %s (%s) not found in the Lyfta catalogue: its muscles count as 'other'", ex_id, name)
+        else:
+            found.append(item)
+    if found:
+        store_exercises(conn, found)
+    return len(cards)
 
 
 def reparse_lifts(conn: sqlite3.Connection) -> int:

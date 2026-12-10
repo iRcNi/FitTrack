@@ -37,6 +37,19 @@ RECOVERY_HOURS = {"quads": 72, "hamstrings": 72, "glutes": 72, "lower back": 72,
                   "chest": 60, "front delts": 48, "side delts": 48, "rear delts": 48, "biceps": 48,
                   "triceps": 48, "calves": 48, "abs": 36, "hips": 48}
 
+# Non-lifting sports: share of a session's muscle load each group takes (1 = main mover).
+# A session's load is spread with these weights (see readiness/load.py). Rough, editable.
+SPORT_MUSCLES = {
+    "running": {"calves": 1.0, "quads": 0.9, "hamstrings": 0.6, "glutes": 0.6, "hips": 0.5, "abs": 0.2},
+    "swimming": {"lats": 1.0, "front delts": 0.8, "rear delts": 0.8, "side delts": 0.6, "upper back": 0.6,
+                 "triceps": 0.5, "chest": 0.4, "abs": 0.3, "quads": 0.2, "calves": 0.2},
+    "cycling": {"quads": 1.0, "glutes": 0.6, "calves": 0.4, "hamstrings": 0.3, "hips": 0.3},
+    "walking": {"calves": 0.6, "quads": 0.4, "glutes": 0.3, "hamstrings": 0.3},
+    "hiking": {"quads": 1.0, "calves": 0.8, "glutes": 0.7, "hamstrings": 0.5, "lower back": 0.2},
+    "rowing": {"lats": 0.9, "upper back": 0.8, "quads": 0.7, "biceps": 0.5, "glutes": 0.5, "rear delts": 0.5,
+               "lower back": 0.4, "hamstrings": 0.3},
+}
+
 
 def id_list(value: Any) -> list[int]:
     """Lyfta sends '["2","5"]' (a JSON string), sometimes a real list."""

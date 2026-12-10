@@ -68,3 +68,19 @@ match_window_min = 120    # link a workout to a Garmin strength session starting
 # regress_pct = 2.5        # down this much = regressed
 # stall_weeks = 4          # no PR for this long over stall_sessions sessions = stalled
 # leg_hours = 48           # runs within this many hours of a leg session are noted
+
+[plan]
+# Which saved Lyfta workouts the Today tab and `runlab today` choose from (title globs, any case).
+# Leave unset to use the ones you did in the last 6 weeks plus ones created in the last 30 days
+# and not done yet (a new program shows up on its own).
+# templates = ["Full Body*", "Upper A", "Upper B"]
+# recent_weeks = 6
+# new_days = 30
+
+[readiness.load]
+# How sessions turn into muscle load (set-equivalents; one hard set on a muscle = 1). Defaults shown.
+# muscle_scale = 0.157        # per minute^0.75 at easy effort: an easy 40-min run is ~2.5 on the calves
+# easy_trimp_per_min = 1.4    # your easy-run heart-rate load per minute (effort 1.0)
+# descent_per_100m = 0.35     # extra quad/calf load per 100 m downhill
+# [readiness.load.damage]     # how hard a sport is on muscle, running = 1
+# swimming = 0.6

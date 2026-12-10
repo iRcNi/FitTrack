@@ -25,7 +25,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Iterable
 
 from .fetchers import ActivityRef
@@ -38,6 +38,10 @@ LIST_PATH = "/activitylist-service/activities/search/activities"
 DOWNLOAD_PATH = "/download-service/files/activity/{activity_id}"
 HR_ZONES_PATH = "/biometric-service/heartRateZones/v2"
 ZIP_ACCEPT ="application/zip, application/x-zip-compressed, application/octet-stream"
+SLEEP_PATH = "/sleep-service/sleep/dailySleepSummariesByDate"
+HRV_PATH = "/hrv-service/hrv/daily/{start}/{end}"
+DAILY_HR_PATH = "/wellness-service/wellness/dailyHeartRate"
+BODY_BATTERY_PATH = "/wellness-service/wellness/bodyBattery/reports/daily"
 
 TOKEN_MARGIN_S = 300          # renew a token this long before it expires
 MAX_PAGES = 10_000            # safety stop if the API keeps returning full pages
@@ -189,6 +193,26 @@ class GarminFetcher:
     def fetch_hr_zones(self) -> Any:
         """Raw heart-rate zone settings from the user's Garmin profile (a JSON list)."""
         return json.loads(self._get(HR_ZONES_PATH) or b"null")
+
+    # ---- wellness (sleep, HRV, resting HR, Body Battery) ---------------------
+
+    def fetch_sleep(self, start: date, end: date) -> Any:
+        """Nightly sleep summaries (list), keyed by the morning's calendarDate."""
+        return json.loads(self._get(SLEEP_PATH, {"startDate": start.isoformat(), "endDate": end.isoformat()})
+                          or b"null")
+
+    def fetch_hrv(self, start: date, end: date) -> Any:
+        """{"hrvSummaries": [...]} with last-night average, weekly average, baseline band and status."""
+        return json.loads(self._get(HRV_PATH.format(start=start.isoformat(), end=end.isoformat())) or b"null")
+
+    def fetch_resting_hr(self, day: date) -> Any:
+        """One day's heart-rate summary, including restingHeartRate and the 7-day average."""
+        return json.loads(self._get(DAILY_HR_PATH, {"date": day.isoformat()}) or b"null")
+
+    def fetch_body_battery(self, start: date, end: date) -> Any:
+        """Daily Body Battery reports (list): charged, drained and timestamped levels."""
+        return json.loads(self._get(BODY_BATTERY_PATH, {"startDate": start.isoformat(), "endDate": end.isoformat()})
+                          or b"null")
 
     def download_fit(self, activity_id: str) -> bytes:
         """The original activity file (a ZIP around the .fit; the sync engine unwraps it)."""
