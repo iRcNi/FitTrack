@@ -158,6 +158,7 @@ def downsample(stream: pd.DataFrame, bucket_s: int = BUCKET_S) -> dict[str, list
 def _lifts(conn: sqlite3.Connection, cfg: Config) -> dict[str, Any] | None:
     """Lyfta workouts, per-exercise progress and leg work before runs (None if no lifts)."""
     from ..lifts.analysis import StrengthSettings, exercise_status, leg_work_before_runs, load
+    from ..lifts.muscles import GROUP_ORDER, RECOVERY_HOURS, REGION
     st = StrengthSettings.from_dict(cfg.lyfta.get("strength"))
     workouts = load(conn, st)
     if not workouts:
@@ -167,7 +168,8 @@ def _lifts(conn: sqlite3.Connection, cfg: Config) -> dict[str, Any] | None:
     for w in workouts:
         exs = []
         for e in w.exercises:
-            exs.append({"id": e.exercise_id, "name": e.name, "groups": e.groups, "sets": e.sets,
+            exs.append({"id": e.exercise_id, "name": e.name, "groups": e.groups, "syn": e.syn_groups,
+                        "intensity": e.intensity, "sets": e.sets,
                         "top": [_num(e.top_weight, 2), _num(e.top_reps, 0)] if e.top_weight is not None else None,
                         "assisted": e.assisted, "e1rm": _num(e.best_e1rm, 1), "change": _num(e.change_pct, 1),
                         "outcome": e.outcome, "pr": e.pr})
@@ -187,7 +189,10 @@ def _lifts(conn: sqlite3.Connection, cfg: Config) -> dict[str, Any] | None:
                "history": history.get(s.exercise_id, [])} for s in exercise_status(workouts, st)]
     return {"workouts": out_w, "exercises": status, "leg_before_run": leg_work_before_runs(conn, workouts, st),
             "settings": {"leg_hours": st.leg_hours, "stall_weeks": st.stall_weeks,
-                         "progress_pct": st.progress_pct, "regress_pct": st.regress_pct}}
+                         "progress_pct": st.progress_pct, "regress_pct": st.regress_pct},
+            "model": {"groups": [g for g in GROUP_ORDER if g not in ("other", "hips")], "region": REGION,
+                      "recovery_hours": RECOVERY_HOURS, "session_cap": 6.0, "synergist": 0.5,
+                      "target_sets": 10}}
 
 
 def build_dashboard(cfg: Config) -> Path:

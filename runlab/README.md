@@ -21,7 +21,7 @@ Later phases (training load, training plan) read from what these store.
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 cp config.example.toml config.toml
-pytest                                                 # 86 tests, synthetic data, no network
+pytest                                                 # 88 tests, synthetic data, no network
 ```
 
 ## Usage
@@ -141,7 +141,9 @@ analyze recomputes everything.
 from the internet, your data stays on your machine. Open it again any time
 from that path (bookmark it).
 
-* Filters for the period (4 weeks to all) and outdoor/treadmill apply to everything.
+* One tab per sport (Running, Strength); the page remembers the last one, and
+  `index.html#strength` opens that tab directly.
+* Filters for the period (4 weeks to all) apply to the tab; outdoor/treadmill to running.
 * Aerobic efficiency and decoupling per run, weekly distance by run type,
   weekly time in heart-rate zones, weekly training time by sport, and how many
   runs of each type hit their purpose.
@@ -172,9 +174,21 @@ Put the key in the `LYFTA_API_KEY` environment variable and set `[lyfta] enabled
 * Tune thresholds under `[lyfta.strength]` (`progress_pct`, `regress_pct`,
   `stall_weeks`, `stall_sessions`, `inactive_weeks`, `leg_hours`, `leg_min_sets`).
 
-The dashboard gets a Strength section: summary tiles, a weekly sets × muscle heatmap,
-progress by exercise (click one for its 1RM history), and every session with its
-exercises. A run's details note a leg session in the 48 h before it.
+The dashboard's **Strength** tab shows:
+
+* **Recovery right now**: a ring per muscle (ready / recovering / fatigued), live while
+  the page is open. Each set adds fatigue to its target muscles (helper muscles half),
+  scaled by how close the lift was to your best; runs add leg fatigue by duration and type.
+  Fatigue fades to ~10 % over 36–72 h depending on the muscle (`lifts/muscles.py`).
+  A rough model, not a measurement.
+* **Muscle balance**: a radar of sets per week per muscle for the last week or month,
+  against the period before and a 10-sets-a-week ring, with plain-language takeaways.
+* **Weekly sets** split into push / pull / legs & core.
+* **Your lifts**: a card per exercise with its estimated 1RM, 4-week trend and sparkline;
+  click one for its full history.
+* **Sessions**: a feed with each session's verdict and PRs; click one for its exercises.
+
+A run's details also note a leg session in the 48 h before it.
 
 ## Design rules
 

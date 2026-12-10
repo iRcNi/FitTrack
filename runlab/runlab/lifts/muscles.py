@@ -26,6 +26,17 @@ GROUP_ORDER = ["chest", "front delts", "side delts", "rear delts", "lats", "uppe
                "biceps", "triceps", "abs", "glutes", "quads", "hamstrings", "calves", "hips", "other"]
 LEG_GROUPS = frozenset({"glutes", "quads", "hamstrings", "calves"})
 
+# For the dashboard: which part of a session a group belongs to (3 categorical colours)
+REGION = {"chest": "push", "front delts": "push", "side delts": "push", "triceps": "push",
+          "lats": "pull", "upper back": "pull", "rear delts": "pull", "biceps": "pull", "lower back": "pull",
+          "abs": "legs", "glutes": "legs", "quads": "legs", "hamstrings": "legs", "calves": "legs", "hips": "legs"}
+
+# Recovery model: hours for one hard session's fatigue to fall to ~10 %.
+# Bigger muscles and the ones running also loads take longer. Rough, not physiology.
+RECOVERY_HOURS = {"quads": 72, "hamstrings": 72, "glutes": 72, "lower back": 72, "lats": 60, "upper back": 60,
+                  "chest": 60, "front delts": 48, "side delts": 48, "rear delts": 48, "biceps": 48,
+                  "triceps": 48, "calves": 48, "abs": 36, "hips": 48}
+
 
 def id_list(value: Any) -> list[int]:
     """Lyfta sends '["2","5"]' (a JSON string), sometimes a real list."""

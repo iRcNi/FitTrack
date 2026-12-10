@@ -347,10 +347,35 @@ def test_dashboard_includes_lifts(workspace):
     seed(cfg, [lift(1, "2026-11-01 15:00:00", [(*BENCH, [(60, 8)]), (*SQUAT, [(80, 5)] * 3)]),
                lift(2, "2026-11-04 15:00:00", [(*BENCH, [(62.5, 8)])])]).close()
     html = build_dashboard(cfg).read_text(encoding="utf-8")
-    assert DATA_MARKER not in html and 'id="strength"' in html
+    assert DATA_MARKER not in html and 'id="tab-strength"' in html
     payload = json.loads(html.split("const DATA = ", 1)[1].split(";\n", 1)[0])
     lifts = payload["lifts"]
     assert [w["verdict"] for w in lifts["workouts"]] == ["baseline", "progressed"]
     assert lifts["workouts"][0]["leg_sets"] == 3
     bench = next(e for e in lifts["exercises"] if e["name"] == "Bench Press")
     assert [h["pr"] for h in bench["history"]] == [False, True]
+
+
+def test_dashboard_lift_model_data(workspace):
+    from runlab.dashboard import build_dashboard
+    cfg = load_config(workspace[2])
+    seed(cfg, [lift(1, "2026-11-01 15:00:00", [(*BENCH, [(60, 8)])]),
+               lift(2, "2026-11-04 15:00:00", [(*BENCH, [(55, 8)])])]).close()
+    html = build_dashboard(cfg).read_text(encoding="utf-8")
+    lifts = json.loads(html.split("const DATA = ", 1)[1].split(";\n", 1)[0])["lifts"]
+    e1, e2 = (w["exercises"][0] for w in lifts["workouts"])
+    assert e1["intensity"] == 1.0 and e2["intensity"] == pytest.approx(55 / 60, abs=0.001)
+    assert lifts["model"]["region"]["chest"] == "push" and "quads" in lifts["model"]["recovery_hours"]
+    assert "chest" in lifts["model"]["groups"] and "other" not in lifts["model"]["groups"]
+
+
+def test_synergists_are_separate_from_targets(workspace):
+    cfg = load_config(workspace[2])
+    conn = seed(cfg, [lift(1, "2026-11-01 15:00:00", [(*BENCH, [(60, 8)])])])
+    store_exercises(conn, [{"id": "2", "name": "Bench Press", "Target_muscles_id": '["25"]',
+                            "Synergist_muscles_id": '["8","24","44"]'}])
+    try:
+        e = load(conn)[0].exercises[0]
+    finally:
+        conn.close()
+    assert e.groups == ["chest"] and e.syn_groups == ["front delts", "triceps"]

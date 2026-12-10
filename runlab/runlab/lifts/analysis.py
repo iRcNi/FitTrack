@@ -26,6 +26,7 @@ from typing import Any
 from .muscles import GROUP_ORDER, LEG_GROUPS, groups_for
 
 MAX_E1RM_REPS = 12
+DEFAULT_INTENSITY = 0.85      # for sessions without an e1RM (assisted, body weight)
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,7 @@ class ExerciseSession:
     name: str
     kind: str                       # Lyfta exercise_type
     groups: list[str]
+    syn_groups: list[str] = field(default_factory=list)   # helper muscles (not also a target)
     sets: int = 0
     reps: float = 0
     volume: float = 0
@@ -74,6 +76,7 @@ class ExerciseSession:
     change_pct: float | None = None  # vs previous session of this exercise
     pr: bool = False
     outcome: str = "first"           # first / progressed / held / regressed / n/a
+    intensity: float = DEFAULT_INTENSITY  # best e1RM / best e1RM so far (1.0 = as heavy as ever)
 
     @property
     def assisted(self) -> bool:
@@ -133,10 +136,18 @@ def _duration(raw_json: str) -> float | None:
         return None
 
 
+def _groups(entry: tuple[Any, Any] | None) -> tuple[list[str], list[str]]:
+    if entry is None:
+        return [], []
+    targets = groups_for(entry[0])
+    return targets, [g for g in groups_for(entry[1]) if g not in targets and g != "other"]
+
+
 def load(conn: sqlite3.Connection, settings: StrengthSettings | None = None) -> list[Workout]:
     """Workouts oldest first, each exercise judged against its previous session."""
     settings = settings or StrengthSettings()
-    targets = {r["exercise_id"]: r["target_ids"] for r in conn.execute("SELECT exercise_id, target_ids FROM lift_exercises")}
+    catalogue = {r["exercise_id"]: (r["target_ids"], r["synergist_ids"])
+                 for r in conn.execute("SELECT exercise_id, target_ids, synergist_ids FROM lift_exercises")}
     workouts: dict[str, Workout] = {}
     sessions: dict[tuple[str, int], ExerciseSession] = {}
     rows = conn.execute(
@@ -155,7 +166,7 @@ def load(conn: sqlite3.Connection, settings: StrengthSettings | None = None) -> 
         if s is None:
             ex_id = r["exercise_id"] or f"name:{r['exercise_name']}"
             s = sessions[key] = ExerciseSession(wid, w.when, ex_id, r["exercise_name"] or "?",
-                                                r["exercise_type"] or "weight_reps", groups_for(targets.get(ex_id)))
+                                                r["exercise_type"] or "weight_reps", *_groups(catalogue.get(ex_id)))
             w.exercises.append(s)
         reps = r["reps"] or 0
         if reps <= 0:
@@ -195,6 +206,8 @@ def _judge(workouts: list[Workout], st: StrengthSettings) -> None:
                 e.outcome = ("progressed" if e.change_pct >= st.progress_pct else
                              "regressed" if e.change_pct <= -st.regress_pct else "held")
             if e.best_e1rm is not None:
+                top = max(best.get(e.exercise_id, 0.0), e.best_e1rm)
+                e.intensity = round(e.best_e1rm / top, 3)
                 if e.exercise_id in best and e.best_e1rm > best[e.exercise_id] + 1e-9:
                     e.pr = True
                 best[e.exercise_id] = max(best.get(e.exercise_id, 0.0), e.best_e1rm)

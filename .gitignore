@@ -19,3 +19,4 @@ runlab/config.toml
 Thumbs.db
 .vscode/
 .idea/
+.claude/
