@@ -257,6 +257,29 @@ td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
   .fit { grid-template-columns: 1fr; gap: 6px; }
   .fit-muscles { justify-content: flex-start; }
 }
+/* plan */
+.plan-today { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 12px 14px; margin-bottom: 12px;
+  border: 1px solid var(--ring); border-radius: 10px; background: var(--page); }
+.plan-today .k { color: var(--text-2); font-size: 13px; width: 100%; }
+.plan-today b { font-size: 20px; font-weight: 650; }
+.plan-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.plan-day { border: 1px solid var(--ring); border-radius: 10px; padding: 8px 9px; background: var(--page); min-height: 92px;
+  display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.plan-day.now { box-shadow: 0 0 0 2px var(--text); border-color: transparent; }
+.plan-day .d { font-size: 11.5px; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+.plan-day .d b { color: var(--text); font-weight: 650; }
+.plan-s { border-radius: 6px; padding: 4px 6px; line-height: 1.25; background: var(--surface); box-shadow: inset 3px 0 0 var(--c); }
+.plan-s.caution { outline: 1px dashed var(--warning); outline-offset: -1px; }
+.plan-s.done { opacity: 0.75; }
+.plan-s .m { display: block; color: var(--text-2); font-size: 11.5px; }
+.plan-rest { color: var(--text-2); font-style: italic; }
+.plan-foot { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; font-size: 12.5px; color: var(--text-2); }
+.plan-foot b { color: var(--text); font-weight: 600; }
+@media (max-width: 760px) {
+  .plan-week { grid-template-columns: 1fr; }
+  .plan-day { min-height: 0; flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .plan-day .d { width: 64px; }
+}
 /* calendar */
 .cal-wrap { display: flex; flex-wrap: wrap; gap: 20px 36px; align-items: flex-start; }
 .cal { display: grid; grid-template-columns: 58px repeat(7, 48px) minmax(110px, auto); gap: 5px; align-items: center; }
@@ -332,6 +355,7 @@ td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 
   <div class="tab-panel" id="tab-today" role="tabpanel" aria-labelledby="t-today" hidden>
     <section class="card" id="c-body" aria-label="Whole-body state"></section>
+    <section class="card" id="c-plan"></section>
     <section class="card" id="c-fits"></section>
     <section class="card" id="c-recovery"></section>
   </div>
@@ -1478,6 +1502,7 @@ function renderToday() {
   const v = views.find(x => x.label === todayState.moment) || views[0];
   todayState.moment = v.label;
   renderBody(v);
+  renderPlan();
   renderFits(v, views);
   renderRecovery();
 }
@@ -1533,6 +1558,71 @@ function renderFits(v, views) {
     }
   }
   if (!DATA.today.program.length) el("div", { cls: "muted small foot", text: "No Lyfta workouts in your program yet: enable [lyfta] and sync." }, c);
+}
+
+// The week ahead: the planner's pick for today and each of the next 6 days.
+const PLAN_COLOR = { lift: "--s2", run: "--s1", swim: "--s3" };
+const PLAN_DAY = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+const shortTitle = t => t.replace(/ \(.*\)$/, "");
+function renderPlan() {
+  const c = $("#c-plan"); c.replaceChildren();
+  const w = DATA.today.week;
+  c.hidden = !w;
+  if (!w) return;
+  const st = w.settings;
+  const head = el("div", { cls: "card-head" }, c), t = el("div", {}, head);
+  el("h2", { text: "Your plan" }, t);
+  el("div", { cls: "sub", text: `The best week from today for an equal run + lift week: up to ${st.days} training days, ~${fmt(st.minutes)} min a day, the long run on ${st.long_days.map(d => PLAN_DAY[d]).join(" or ")}. It simulates each session's recovery cost on the days after it and is rebuilt on every refresh, so a bad night or a missed day reshuffles the rest. Days after today assume a normal night's sleep.` }, t);
+
+  const d0 = w.days[0], top = el("div", { cls: "plan-today" }, c);
+  el("div", { cls: "k", text: "Do today" }, top);
+  if (d0.done.length) {
+    el("b", { text: "Done: " + d0.done.map(x => shortTitle(x.title)).join(" + ") }, top);
+    el("span", { cls: "muted", text: "Rest for the rest of the day." }, top);
+  } else if (d0.sessions.length) {
+    const s = d0.sessions[0], stt = STATUS[s.status];
+    const b = el("span", { cls: `badge ${stt.cls}` }, top);
+    el("i", { text: stt.icon, "aria-hidden": "true" }, b);
+    el("span", { text: stt.label }, b);
+    el("b", { text: s.title }, top);
+    el("span", { cls: "typechip", text: `${KIND[s.kind] || s.kind} · ${s.intensity} · ~${fmt(s.minutes)} min` }, top);
+    el("div", { cls: "muted small", style: "width:100%", text: s.why.join(" · ") }, top);
+  } else {
+    el("b", { text: "Rest" }, top);
+    el("span", { cls: "muted", text: d0.why || "" }, top);
+  }
+
+  const grid = el("div", { cls: "plan-week", role: "list", "aria-label": "Plan for the next 7 days" }, c);
+  w.days.forEach((d, i) => {
+    const date = new Date(d.date + "T12:00");
+    const cell = el("div", { cls: `plan-day${i === 0 ? " now" : ""}`, role: "listitem" }, grid);
+    const lab = el("div", { cls: "d" }, cell);
+    el("b", { text: i === 0 ? "Today" : PLAN_DAY[d.weekday] }, lab);
+    lab.appendChild(document.createTextNode(` ${date.getDate()}`));
+    for (const x of d.done) {
+      const s = el("div", { cls: "plan-s done", style: `--c: var(${PLAN_COLOR[x.kind] || "--s-other"})` }, cell);
+      el("span", { text: "✓ " + shortTitle(x.title) }, s);
+      el("span", { cls: "m", text: `done · ${fmt(x.minutes)} min` }, s);
+    }
+    for (const x of d.sessions) {
+      const s = el("div", { cls: `plan-s ${x.status}`, style: `--c: var(${PLAN_COLOR[x.kind] || "--s-other"})`,
+        title: `${x.title}\n${STATUS[x.status].label}: ${x.why.join("; ")}` }, cell);
+      el("span", { text: shortTitle(x.title) }, s);
+      el("span", { cls: "m", text: `${x.intensity} · ~${fmt(x.minutes)} min${x.status === "caution" ? " · caution" : ""}` }, s);
+    }
+    if (d.rest) el("div", { cls: "plan-rest", text: "Rest", title: d.why || "" }, cell);
+  });
+
+  const foot = el("div", { cls: "plan-foot" }, c);
+  const n = k => w.counts[k] || 0;
+  const runs = n("long") + n("quality") + n("easy");
+  const f = el("span", {}, foot);
+  el("b", { text: `${n("lift")} lifts · ${runs} runs${n("swim") ? ` · ${n("swim")} swims` : ""}` }, f);
+  f.appendChild(document.createTextNode(` (${n("long")} long, ${n("quality")} quality, ${n("easy")} easy) · ~${fmt(w.minutes / 60, 1)} h`));
+  if (w.rotation.length) el("span", { text: "Lift order: " + w.rotation.map(shortTitle).join(" → ") }, foot);
+  if (w.missing.length) el("span", { cls: "knock-item caution", text: "Could not fit: " + w.missing.join(", ") }, foot);
+  else el("span", { cls: "knock-ok", text: "Every weekly target fits" }, foot);
+  el("span", { text: "Dashed = planned but on caution: check What fits on the day." }, foot);
 }
 
 // What doing this option would cost: options it pushes to caution / wait later today and tomorrow.
@@ -1742,8 +1832,25 @@ function initRefresh() {
   const busy = on => { btn.disabled = on; lbl.textContent = on ? "Syncing…" : "Refresh"; };
   const clearLog = () => { const old = $(".refresh-log"); if (old) old.remove(); };
   if (!location.protocol.startsWith("http")) {
-    btn.addEventListener("click", () => say(["Opened from disk, so it can't sync. Run ", code("runlab serve"), " and use the page it opens."], true));
+    // A page opened from disk can't start a sync. If `runlab serve` is up, move to it;
+    // the sync itself stays a click on the served page (other origins can't trigger one).
+    const SERVE = "http://127.0.0.1:8765/";
+    btn.addEventListener("click", async () => {
+      busy(true); say(["Looking for ", code("runlab serve"), "…"]);
+      try {
+        await fetch(SERVE + "api/status", { mode: "no-cors", cache: "no-store" });
+        say(["Opening the live dashboard…"]);
+        location.href = SERVE + "?from=disk" + location.hash;
+      } catch {
+        busy(false);
+        say(["Opened from disk, so it can't sync. Double-click ", code("runlab-dashboard.cmd"), " (or run ", code("runlab serve"), ") and use the page it opens."], true);
+      }
+    });
     return;
+  }
+  if (new URLSearchParams(location.search).has("from")) {
+    history.replaceState(null, "", location.pathname + location.hash);
+    say(["Live dashboard. Press Refresh to sync."]);
   }
   const finish = s => {
     busy(false);

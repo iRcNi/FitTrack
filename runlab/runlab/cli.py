@@ -148,9 +148,13 @@ def cmd_serve(cfg: Config, args) -> int:
         finally:
             conn.close()
 
-    server = make_server(path.parent, Path(args.config).resolve(), port=args.port, today=today)
+    hosts = cfg.server.get("allowed_hosts", [])
+    server = make_server(path.parent, Path(args.config).resolve(), port=args.port, today=today,
+                         extra_hosts=hosts)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"dashboard: {url}  (Refresh button syncs; Ctrl+C to stop)")
+    for host in hosts:
+        print(f"also at:   https://{host}/  (through your proxy, e.g. tailscale serve)")
     if not args.no_open:
         import webbrowser
         webbrowser.open(url)
@@ -349,6 +353,15 @@ def cmd_today(cfg: Config, args) -> int:
             print(f"        if you do it, rules out  today: {today}  |  tomorrow: {tomorrow}")
         if args.notes and o["notes"]:
             print(f"        {'; '.join(o['notes'])}")
+    week = data.get("week")
+    if week:
+        print("\nyour plan:")
+        for d in week["days"]:
+            items = [f"done: {x['title']}" for x in d["done"]]
+            items += [f"{s['title']}{' (caution)' if s['status'] == 'caution' else ''}" for s in d["sessions"]]
+            print(f"  {d['weekday'].capitalize()} {d['date'][5:]}  {', '.join(items) or 'rest'}")
+        if week["missing"]:
+            print(f"  could not fit: {', '.join(week['missing'])}")
     if not data["program"]:
         print("\nno Lyfta workouts in your program: check [plan] templates in config.toml and run `runlab sync`")
     return 0

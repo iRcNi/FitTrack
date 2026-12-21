@@ -54,6 +54,11 @@ enabled = true
 # ef_change_pct = 3          # EF change that counts as better/worse than usual
 # heat_dew_diff_c = 5        # mention heat when dew point differs this much
 
+[server]
+# `runlab serve` answers only to 127.0.0.1/localhost. To open the dashboard from your
+# phone, put it behind Tailscale (`tailscale serve --bg 8765`) and list that name here:
+# allowed_hosts = ["my-pc.tailnet-name.ts.net"]
+
 [lyfta]
 # Lifting workouts from Lyfta (https://my.lyfta.app/community/api: create an API key there).
 # The key itself goes in an environment variable, never in this file:
@@ -76,6 +81,14 @@ match_window_min = 120    # link a workout to a Garmin strength session starting
 # templates = ["Full Body*", "Upper A", "Upper B"]
 # recent_weeks = 6
 # new_days = 30
+
+[plan.week]
+# "Your plan" on the Today tab: the best 7 days from today, rebuilt on every refresh. Defaults shown
+# (an equal run + lift week: each lift once, a long, a quality and an easy run).
+# days = 6                     # training days in 7
+# minutes = 75                 # time on a normal day; longer sessions (the long run) only on long_days
+# long_days = ["sat", "sun"]
+# targets = { lift = 3, long = 1, quality = 1, easy = 1, swim = 0 }
 
 [readiness.load]
 # How sessions turn into muscle load (set-equivalents; one hard set on a muscle = 1). Defaults shown.

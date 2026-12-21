@@ -56,6 +56,28 @@ def test_other_sites_cannot_trigger_a_sync(served):
     assert json.loads(call(port, "GET", "/api/status")[1])["started"] is None
 
 
+def test_a_proxy_host_can_be_allowed(tmp_path):
+    (tmp_path / "index.html").write_text("runlab", encoding="utf-8")
+    server = make_server(tmp_path, tmp_path / "config.toml", port=0,
+                         command=[sys.executable, "-c", "print('ok')"], extra_hosts=["pc.tail.ts.net"])
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    try:
+        proxied = {"Host": "pc.tail.ts.net", "Origin": "https://pc.tail.ts.net"}
+        assert call(port, "GET", "/", {"Host": "pc.tail.ts.net"})[0] == 200
+        assert call(port, "POST", "/api/sync", proxied)[0] == 202
+        assert call(port, "GET", "/", {"Host": "other.tail.ts.net"})[0] == 403
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_today_is_computed_on_request(served):
     status, body = call(served, "GET", "/api/today")
     assert status == 200 and json.loads(body)["views"][0]["label"] == "now"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="SO_REUSEADDR only shares a bound port on Windows")
+def test_a_second_server_cannot_share_the_port(served, tmp_path):
+    with pytest.raises(OSError):
+        make_server(tmp_path, tmp_path / "config.toml", port=served)

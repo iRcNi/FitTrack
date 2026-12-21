@@ -10,7 +10,8 @@ serves ``data_dir/dashboard`` and adds two endpoints:
 The sync runs as a child process (``python -m runlab --config <path> sync``), so it
 behaves exactly like the command line, including the dashboard rebuild at the end.
 Only loopback is bound; requests whose Host or Origin is not this server are refused,
-so other websites cannot trigger a sync.
+so other websites cannot trigger a sync. ``extra_hosts`` adds names a trusted proxy
+forwards with their own Host header, e.g. ``tailscale serve`` (``pc.tailnet.ts.net``).
 """
 from __future__ import annotations
 
@@ -122,14 +123,21 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
 
 
+class _Server(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR lets a second `runlab serve` share the port silently, and
+    # requests then land on either one. Fail instead, so a stale server is noticed.
+    allow_reuse_address = sys.platform != "win32"
+
+
 def make_server(directory: Path, config_path: Path, port: int = 8765, command: list[str] | None = None,
-                today: Callable[[], dict[str, Any]] | None = None) -> ThreadingHTTPServer:
+                today: Callable[[], dict[str, Any]] | None = None,
+                extra_hosts: list[str] | tuple[str, ...] = ()) -> ThreadingHTTPServer:
     """Server bound to 127.0.0.1; port 0 picks a free one."""
     job = SyncJob(command or [sys.executable, "-m", "runlab", "--config", str(config_path), "sync"],
                   cwd=config_path.parent)
     handler = type("RunlabHandler", (Handler,), {"job": job, "allowed_hosts": set(),
                                                  "today": staticmethod(today) if today else None})
-    server = ThreadingHTTPServer(("127.0.0.1", port), partial(handler, directory=str(directory)))
+    server = _Server(("127.0.0.1", port), partial(handler, directory=str(directory)))
     real = server.server_address[1]
-    handler.allowed_hosts = {f"127.0.0.1:{real}", f"localhost:{real}"}
+    handler.allowed_hosts = {f"127.0.0.1:{real}", f"localhost:{real}", *(h.lower() for h in extra_hosts)}
     return server

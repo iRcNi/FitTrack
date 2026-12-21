@@ -368,13 +368,18 @@ def assess(events: list[LoadEvent], wellness: list[dict[str, Any]], templates: l
     return Today(at, body, muscle_states(events, at), opts)
 
 
-def training_time(events: list[LoadEvent], now: datetime) -> datetime:
-    """Today at your usual training time (median local start of recent sessions), or now if that has passed."""
-    local = now.astimezone()
+def usual_minutes(events: list[LoadEvent], now: datetime) -> int:
+    """Your usual training time as minutes after midnight (median local start of recent sessions)."""
     minutes = sorted(e.start.astimezone().hour * 60 + e.start.astimezone().minute
                      for e in events if (now - e.start) <= timedelta(days=42))
     usual = minutes[len(minutes) // 2] if minutes else 18 * 60
-    usual = round(usual / 15) * 15
+    return round(usual / 15) * 15
+
+
+def training_time(events: list[LoadEvent], now: datetime) -> datetime:
+    """Today at your usual training time, or now if that has passed."""
+    local = now.astimezone()
+    usual = usual_minutes(events, now)
     at = datetime.combine(local.date(), time(usual // 60 % 24, usual % 60), local.tzinfo)
     return max(at, now)
 
@@ -387,8 +392,11 @@ def compute(conn: sqlite3.Connection, cfg: Any, now: datetime | None = None) -> 
     all_t = load_templates(conn)
     active = active_templates(all_t, cfg.plan, _local_day(now))
     st = LoadSettings.from_dict(cfg.readiness.get("load"))
+    from .plan import WeekSettings, plan_week
+    first_at = training_time(ev, now)
+    week = plan_week(ev, wellness, active, now, first_at, WeekSettings.from_dict((cfg.plan or {}).get("week")), st)
     views = []
-    for label, at in [("today", training_time(ev, now))]:
+    for label, at in [("today", first_at)]:
         t = assess(ev, wellness, active, at, st)
         views.append({
             "label": label, "at": at.isoformat(),
@@ -399,7 +407,7 @@ def compute(conn: sqlite3.Connection, cfg: Any, now: datetime | None = None) -> 
                          "score": o.score, "reasons": o.reasons, "notes": o.notes, "better_in": o.better_in,
                          "profile": o.profile, "rules_out_today": o.rules_out_today,
                          "rules_out_tomorrow": o.rules_out_tomorrow} for o in t.options]})
-    return {"generated": now.isoformat(), "views": views,
+    return {"generated": now.isoformat(), "views": views, "week": week,
             "events": [e.as_dict() for e in ev if (now - e.end) <= timedelta(days=14)],
             "wellness": wellness,
             "program": [{"title": t.title, "sets": t.sets, "last_done": t.last_done.isoformat() if t.last_done else None,

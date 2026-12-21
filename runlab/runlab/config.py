@@ -35,6 +35,7 @@ class Config:
     lyfta: dict[str, Any] = field(default_factory=dict)
     plan: dict[str, Any] = field(default_factory=dict)
     readiness: dict[str, Any] = field(default_factory=dict)
+    server: dict[str, Any] = field(default_factory=dict)
 
     @property
     def db_path(self) -> Path:
@@ -72,6 +73,10 @@ def load_config(path: str | Path) -> Config:
     sports = s.get("sports", [])
     if not isinstance(sports, list) or not all(isinstance(x, str) for x in sports):
         raise ConfigError("[sync] sports must be a list of strings")
+    server = dict(raw.get("server", {}))
+    hosts = server.get("allowed_hosts", [])
+    if not isinstance(hosts, list) or not all(isinstance(x, str) and x for x in hosts):
+        raise ConfigError("[server] allowed_hosts must be a list of host names")
 
     sync = SyncConfig(
         source=source,
@@ -92,4 +97,5 @@ def load_config(path: str | Path) -> Config:
         lyfta=dict(raw.get("lyfta", {})),
         plan=dict(raw.get("plan", {})),
         readiness=dict(raw.get("readiness", {})),
+        server=server,
     )
