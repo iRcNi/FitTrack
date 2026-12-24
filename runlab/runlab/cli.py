@@ -1,4 +1,4 @@
-"""Command line: runlab [--config PATH] {sync, reparse, analyze, runs, lifts, strength, today, zones, dashboard, serve, status, show}."""
+"""Command line: runlab [--config PATH] {sync, reparse, analyze, runs, lifts, strength, today, zones, dashboard, serve, status, show, eufy-login}."""
 from __future__ import annotations
 
 import argparse
@@ -96,6 +96,48 @@ def _sync_lifts(cfg: Config, since=None, force: bool = False) -> int:
     return 1 if result.failed else 0
 
 
+def _sync_weight(cfg: Config) -> int:
+    """Weigh-ins from the Eufy scale, once `runlab eufy-login` has been run. Never stops the sync."""
+    from . import weight
+    if not weight.enabled(cfg):
+        return 0
+    try:
+        result = weight.sync_weight(cfg)
+    except Exception as exc:
+        print(f"warning: Eufy weight sync failed: {exc}", file=sys.stderr)
+        return 1
+    print(f"weight: new {result.new}  total {result.total}")
+    return 0
+
+
+def cmd_eufy_login(cfg: Config, args) -> int:
+    """Log in to EufyLife once; only the access token is stored, never the password."""
+    import getpass
+
+    from . import weight
+    email = input("EufyLife email: ").strip()
+    token = weight.login(email, getpass.getpass("EufyLife password (hidden while you type): "))
+    latest = {w.profile: w for w in weight.fetch(token)}      # oldest first, so the newest wins
+    profiles = sorted(latest.values(), key=lambda w: w.at, reverse=True)
+    if len(profiles) > 1:
+        print("Several people use this scale. Which one is you?")
+        for i, w in enumerate(profiles, 1):
+            print(f"  {i}) last weigh-in {w.at.astimezone():%Y-%m-%d %H:%M}, {w.kg:.1f} kg")
+        choice = input("Number: ").strip()
+        if not choice.isdecimal() or not 1 <= int(choice) <= len(profiles):
+            print("error: not one of the numbers above, nothing saved", file=sys.stderr)
+            return 2
+        profiles = [profiles[int(choice) - 1]]
+    if profiles:
+        token["profile"] = profiles[0].profile
+    weight.save_token(cfg, token)
+    until = datetime.fromtimestamp(token["expires_at"])
+    print(f"Logged in until about {until:%Y-%m-%d}. `runlab sync` now includes your weight.")
+    code = _sync_weight(cfg)
+    _rebuild_dashboard(cfg)
+    return code
+
+
 def cmd_sync(cfg: Config, args) -> int:
     code = 0
     if not args.lifts_only:
@@ -104,6 +146,7 @@ def cmd_sync(cfg: Config, args) -> int:
         _refresh_zones(cfg, fetcher)
         if not args.no_wellness:
             _sync_wellness(cfg, fetcher)
+        code = max(code, _sync_weight(cfg))
     if args.lifts_only or (_lyfta_enabled(cfg) and not args.no_lifts):
         try:
             code = max(code, _sync_lifts(cfg, args.since, args.force))
@@ -511,6 +554,9 @@ def build_parser() -> argparse.ArgumentParser:
     td = sub.add_parser("today", help="whole-body recovery and which workouts fit now")
     td.add_argument("--notes", action="store_true", help="show notes (when you last did each option)")
     td.set_defaults(func=cmd_today)
+
+    eu = sub.add_parser("eufy-login", help="connect your Eufy scale (asks for the EufyLife password, stores only a token)")
+    eu.set_defaults(func=cmd_eufy_login)
 
     r = sub.add_parser("reparse", help="rebuild from archived FIT files")
     r.add_argument("ids", nargs="*", help="activity ids (default: all)")

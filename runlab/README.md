@@ -42,6 +42,7 @@ runlab dashboard                 # build the dashboard and open it in your brows
 runlab serve                     # dashboard at http://127.0.0.1:8765 with a Refresh (sync) button
 runlab sync --lifts-only         # only Lyfta (sync also does it when [lyfta] enabled = true)
 runlab sync --no-wellness        # skip Garmin sleep / HRV / resting HR / Body Battery
+runlab eufy-login                # connect a Eufy smart scale; sync then includes your weight
 runlab lifts --detail            # lifting sessions: verdict, PRs, HR; --detail lists each exercise
 runlab strength                  # per-exercise progress, weekly sets per muscle, leg work before runs
 runlab today --notes             # body state, which workouts fit today and what each rules out
@@ -193,6 +194,19 @@ The dashboard's **Strength** tab shows:
 
 A run's details also note a leg session in the 48 h before it.
 
+## Weight (Eufy scale)
+
+Run `runlab eufy-login` once and type your EufyLife email and password. Only an access
+token is stored (`data/eufy_token.json`, not in git), never the password. Every
+`runlab sync` then reads your weigh-ins into `weigh_ins`, and the Today tab shows the trend.
+
+* The day's weight is the first weigh-in from 04:00 on; the line is the 7-day average.
+  Body fat is the scale's estimate.
+* When the login expires (about monthly, Eufy decides), sync warns: run `runlab eufy-login` again.
+* Open the EufyLife app after weighing if a weigh-in is missing: it uploads the data.
+* Eufy has no public API. This copies the app's own requests, so it can stop working.
+  To disconnect, delete `data/eufy_token.json`.
+
 ## Design rules
 
 * **Idempotent** by `activity_id`: running sync twice changes nothing.
@@ -216,6 +230,7 @@ runlab/
   ingest/fit_parser.py      FIT → summary, records, laps, events
   ingest/fetchers.py        Fetcher protocol, ActivityRef, FolderFetcher
   ingest/garmin.py          Garmin Connect Personal API fetcher
+  weight.py                 Eufy scale: login, weigh-ins, 7-day average
   store/db.py               SQLite schema and queries
   store/files.py            FIT archive and Parquet streams
   analysis/metrics.py       EF, decoupling, flags (pure functions on a stream)

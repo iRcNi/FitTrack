@@ -195,6 +195,12 @@ def _lifts(conn: sqlite3.Connection, cfg: Config) -> dict[str, Any] | None:
                       "target_sets": 10}}
 
 
+def _weight(conn: sqlite3.Connection) -> dict[str, Any] | None:
+    """Daily weight and its 7-day average (None without a scale)."""
+    from ..weight import summary
+    return summary(conn)
+
+
 def _today(conn: sqlite3.Connection, cfg: Config) -> dict[str, Any] | None:
     """Readiness and ranked options (None if the model fails: the rest of the page still builds)."""
     from ..readiness.today import compute
@@ -247,6 +253,7 @@ def build_dashboard(cfg: Config) -> Path:
             "zones": _zones(conn, cfg.athlete),
             "lifts": _lifts(conn, cfg),
             "today": _today(conn, cfg),
+            "weight": _weight(conn),
         }
     finally:
         conn.close()

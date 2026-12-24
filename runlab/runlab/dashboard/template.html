@@ -358,6 +358,7 @@ td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
     <section class="card" id="c-plan"></section>
     <section class="card" id="c-fits"></section>
     <section class="card" id="c-recovery"></section>
+    <section class="card" id="c-weight" hidden></section>
   </div>
 
   <div class="tab-panel" id="tab-running" role="tabpanel" aria-labelledby="t-running">
@@ -1505,6 +1506,31 @@ function renderToday() {
   renderPlan();
   renderFits(v, views);
   renderRecovery();
+  renderWeight();
+}
+
+// Daily weight as dots, the 7-day average as the line that matters.
+function renderWeight() {
+  const W = DATA.weight;
+  $("#c-weight").hidden = !W;
+  if (!W) return;
+  const at = d => +new Date(d.day + "T12:00");
+  const now = Date.now(), last = W.days[W.days.length - 1];
+  const days = W.days.filter(d => at(d) >= now - 90 * DAY);
+  const shown = days.length ? days : [last];
+  const fat = d => d.fat === null ? "–" : fmt(d.fat, 1) + " %";
+  const points = shown.map(d => ({ x: at(d), y: d.kg, run: { local: d.day + "T12:00", name: "Weigh-in" },
+    extra: [["7-day average", fmt(d.avg, 1) + " kg"], ["Body fat (estimate)", fat(d)]] }));
+  const change = W.change === null ? "" : `, ${W.change > 0 ? "+" : W.change < 0 ? "−" : "±"}${fmt(Math.abs(W.change), 1)} kg vs a week earlier`;
+  const legend = [{ key: "key-dot", style: "background:var(--s1)", label: "First weigh-in of the day" }];
+  if (points.length >= 2) legend.push({ key: "key-line", style: "background:var(--s1);opacity:.55", label: "7-day average" });
+  const body = card("c-weight", "Weight", `7-day average ${fmt(last.avg, 1)} kg${change}. Last weigh-in ${dayLabel(new Date(at(last)))}: ${fmt(last.kg, 1)} kg.`, legend,
+    () => ({ head: [{ label: "Date" }, { label: "Weight kg", num: true }, { label: "7-day avg kg", num: true }, { label: "Body fat (est.)", num: true }],
+      rows: [...shown].reverse().map(d => [fullDate({ local: d.day + "T12:00" }), fmt(d.kg, 1), fmt(d.avg, 1), fat(d)]) }));
+  dotChart(body, { series: [{ name: "Weight", color: "--s1", points }], yLabel: "Body weight", minSpan: 2,
+    d0: Math.min(points[0].x - DAY, now - 14 * DAY), d1: Math.max(now, points[points.length - 1].x),
+    yFormat: (v, tipFmt) => fmt(v, 1) + (tipFmt ? " kg" : ""),
+    rolling: { color: "--s1", points: shown.map(d => ({ x: at(d), y: d.avg })) } });
 }
 
 function renderBody(v) {
