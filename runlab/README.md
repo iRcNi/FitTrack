@@ -41,7 +41,7 @@ runlab zones                     # heart-rate zones in use (--refresh reads them
 runlab dashboard                 # build the dashboard and open it in your browser
 runlab serve                     # dashboard at http://127.0.0.1:8765 with a Refresh (sync) button
 runlab sync --lifts-only         # only Lyfta (sync also does it when [lyfta] enabled = true)
-runlab sync --no-wellness        # skip Garmin sleep / HRV / resting HR / Body Battery
+runlab sync --no-wellness        # skip Garmin sleep / HRV / resting HR / Body Battery / steps / calories
 runlab eufy-login                # connect a Eufy smart scale; sync then includes your weight
 runlab lifts --detail            # lifting sessions: verdict, PRs, HR; --detail lists each exercise
 runlab strength                  # per-exercise progress, weekly sets per muscle, leg work before runs
@@ -207,6 +207,23 @@ token is stored (`data/eufy_token.json`, not in git), never the password. Every
 * Eufy has no public API. This copies the app's own requests, so it can stop working.
   To disconnect, delete `data/eufy_token.json`.
 
+## Nutrition (FatSecret + Garmin + scale)
+
+Set `[fatsecret] env_file` to a `.env` file with your four FatSecret OAuth 1.0 keys, and open the
+dashboard with `runlab serve`. The Nutrition tab shows calories eaten vs burned, protein against a
+target, and steps.
+
+* **Food is never saved.** [FatSecret's terms](https://platform.fatsecret.com/docs/guides/storable-data)
+  allow 24 hours at most, so the server fetches it when you open the tab. Nothing is ever written to
+  FatSecret either. The dashboard opened as a plain file cannot show this tab.
+* Steps and calories burned come from Garmin on every sync (`activity_days`). Active calories already
+  include walking, so steps are never added on top.
+* Today, and days under `min_day_kcal`, are shown faded and left out of averages.
+* **Your maintenance** = average eaten minus the weight trend (7,700 kcal per kg) over the last 4 weeks.
+  It needs weigh-ins across 21 days (at least 10) and complete food on 70 % of the days. The ± is scale
+  noise only. "Eaten vs maintenance" uses this number, not Garmin's burn, whose resting part is a
+  fixed formula rather than a measurement. If you always under-log, it comes out low by the same amount, so it still works as a target.
+
 ## Design rules
 
 * **Idempotent** by `activity_id`: running sync twice changes nothing.
@@ -230,6 +247,8 @@ runlab/
   ingest/fit_parser.py      FIT → summary, records, laps, events
   ingest/fetchers.py        Fetcher protocol, ActivityRef, FolderFetcher
   ingest/garmin.py          Garmin Connect Personal API fetcher
+  nutrition.py              daily steps and burn, food vs burn, maintenance calories
+  fatsecret.py              FatSecret diary client (read-only, in memory)
   weight.py                 Eufy scale: login, weigh-ins, 7-day average
   store/db.py               SQLite schema and queries
   store/files.py            FIT archive and Parquet streams

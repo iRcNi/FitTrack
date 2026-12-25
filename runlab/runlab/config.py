@@ -36,6 +36,7 @@ class Config:
     plan: dict[str, Any] = field(default_factory=dict)
     readiness: dict[str, Any] = field(default_factory=dict)
     server: dict[str, Any] = field(default_factory=dict)
+    fatsecret: dict[str, Any] = field(default_factory=dict)
 
     @property
     def db_path(self) -> Path:
@@ -98,4 +99,5 @@ def load_config(path: str | Path) -> Config:
         plan=dict(raw.get("plan", {})),
         readiness=dict(raw.get("readiness", {})),
         server=server,
+        fatsecret=dict(raw.get("fatsecret", {})),
     )

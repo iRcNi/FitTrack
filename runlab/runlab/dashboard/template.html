@@ -103,6 +103,7 @@ header .meta { color: var(--text-2); font-size: 13px; }
 .chart .crosshair { stroke: var(--text-2); stroke-width: 1; opacity: 0.5; pointer-events: none; }
 .chart .hit { fill: transparent; cursor: pointer; }
 .chart .mark:hover, .chart .mark.on { filter: brightness(1.12); }
+#c-energy { margin-bottom: 16px; }
 .empty { color: var(--text-2); font-size: 13px; padding: 28px 0; text-align: center; }
 .tip {
   position: fixed; z-index: 10; pointer-events: none; background: var(--surface); color: var(--text);
@@ -158,6 +159,7 @@ td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
   padding: 10px 14px; margin-bottom: -1px; border-bottom: 2px solid transparent; cursor: pointer; }
 .tabs button:hover { color: var(--text); }
 .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--s1); }
+@media (max-width: 480px) { .tabs { gap: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; } .tabs button { flex: 1 0 auto; padding-left: 5px; padding-right: 5px; font-size: 13.5px; } }
 .tab-panel > .card, .tab-panel > .grid2 { margin-bottom: 16px; }
 .card-head .live { margin-left: auto; align-self: flex-start; white-space: nowrap; }
 .live { color: var(--good-text); }
@@ -334,6 +336,7 @@ td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
     <button role="tab" data-tab="today" id="t-today" aria-controls="tab-today">Today</button>
     <button role="tab" data-tab="running" id="t-running" aria-controls="tab-running">Running</button>
     <button role="tab" data-tab="strength" id="t-strength" aria-controls="tab-strength">Strength</button>
+    <button role="tab" data-tab="nutrition" id="t-nutrition" aria-controls="tab-nutrition">Nutrition</button>
     <button role="tab" data-tab="calendar" id="t-calendar" aria-controls="tab-calendar">Calendar</button>
   </nav>
 
@@ -390,6 +393,19 @@ td.name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
     </div>
     <section class="card" id="c-lifts"></section>
     <section class="card" id="c-sessions"></section>
+  </div>
+
+  <div class="tab-panel" id="tab-nutrition" role="tabpanel" aria-labelledby="t-nutrition" hidden>
+    <div class="card empty" id="nut-msg" role="status" hidden></div>
+    <div id="nut-body" hidden>
+      <section class="tiles" id="nut-tiles" aria-label="Nutrition summary"></section>
+      <section class="card" id="c-energy"></section>
+      <div class="grid2">
+        <section class="card" id="c-protein"></section>
+        <section class="card" id="c-steps"></section>
+      </div>
+      <p class="muted small"><a href="https://platform.fatsecret.com" target="_blank" rel="noopener noreferrer" style="color:inherit">Powered by fatsecret</a></p>
+    </div>
   </div>
 
   <div class="tab-panel" id="tab-calendar" role="tabpanel" aria-labelledby="t-calendar" hidden>
@@ -706,16 +722,19 @@ function renderTable(container, { head, rows }) {
 function render() {
   if (state.tab === "strength" && !DATA.lifts) state.tab = "running";
   if (state.tab === "today" && !DATA.today) state.tab = "running";
+  if (state.tab === "nutrition" && !DATA.nutrition) state.tab = "running";
   renderMeta();
   document.querySelectorAll(".tab-panel").forEach(p => { p.hidden = p.id !== "tab-" + state.tab; });
   document.querySelectorAll(".tabs button").forEach(b => { const on = b.dataset.tab === state.tab; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
   $("#t-strength").hidden = !DATA.lifts;
   $("#t-today").hidden = !DATA.today;
+  $("#t-nutrition").hidden = !DATA.nutrition;
   $("#fg-where").hidden = state.tab !== "running";
   $(".filters").hidden = state.tab === "today";
   hideTip();
   if (state.tab === "strength") { renderStrength(); return; }
   if (state.tab === "calendar") { renderCalendar(); return; }
+  if (state.tab === "nutrition") { renderNutrition(); pullNutrition(); return; }
   if (state.tab === "today") { renderToday(); return; }
   const runs = filtered();
   const [d0, d1] = domain(runs);
@@ -731,6 +750,10 @@ function renderMeta() {
     const at = new Date(DATA.today.generated).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
     $("#meta").textContent = `Worked out at ${at} from your sessions, Garmin sleep and HRV, and your Lyfta program` +
       (DATA.today.program.length ? ` (${DATA.today.program.map(p => p.title.replace(/ \(.*\)$/, "")).join(", ")})` : "");
+    return;
+  }
+  if (state.tab === "nutrition") {
+    $("#meta").textContent = "Food live from FatSecret, steps and calories burned from Garmin, weight from your scale";
     return;
   }
   if (state.tab === "calendar") {
@@ -1682,6 +1705,130 @@ function initTodayLive() {
   setInterval(pull, 10 * 60000);
 }
 
+// ================================================================== NUTRITION
+// Food is never saved in this page (FatSecret allows 24 h at most): `runlab serve` fetches it live.
+const nut = { data: null, at: 0, busy: false, error: null };
+async function pullNutrition() {
+  if (nut.busy || Date.now() - nut.at < 60000 || !location.protocol.startsWith("http")) return;
+  nut.busy = true;
+  try {
+    const r = await fetch("api/nutrition", { cache: "no-store" });
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+    nut.data = body; nut.at = Date.now(); nut.error = null;
+  } catch (e) { nut.error = e instanceof SyntaxError || e instanceof TypeError ? "the runlab server did not answer" : e.message; }
+  nut.busy = false;
+  if (state.tab === "nutrition") renderNutrition();
+}
+const mean = v => v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+const signed = v => `${v > 0 ? "+" : v < 0 ? "−" : ""}${fmt(Math.abs(v))}`;
+
+function renderNutrition() {
+  const N = nut.data, msg = $("#nut-msg");
+  $("#nut-body").hidden = !N;
+  const problem = N && N.food_error ? `No food data: ${N.food_error}.` : nut.error ? `Could not load: ${nut.error}.` : null;
+  msg.hidden = !!N && !problem;
+  msg.textContent = !location.protocol.startsWith("http") ? "Food is loaded live, so open the dashboard with runlab-dashboard.cmd to see this tab." : problem || "Loading your food diary…";
+  if (!N) return;
+  const at = d => new Date(d + "T12:00");
+  // one entry per calendar day, so averages and bars do not skip missing days
+  const byDay = new Map(N.days.map(d => [d.day, d]));
+  const from = state.range === "all" ? "" : dayKey(addDays(at(N.today), -(state.range - 1)));
+  const known = N.days.filter(d => d.day >= from);
+  const fill = start => { const out = []; for (let d = at(start); dayKey(d) <= N.today; d = addDays(d, 1)) out.push(byDay.get(dayKey(d)) || { day: dayKey(d) }); return out; };
+  const firstFood = known.find(d => d.kcal != null), all = known.length ? fill(known[0].day) : [];
+  const foodDays = firstFood ? fill(firstFood.day) : [];
+  const avg7 = (key, ok) => d => { const v = []; for (let i = 0; i < 7; i++) { const x = byDay.get(dayKey(addDays(at(d.day), -i))); if (x && x[key] != null && ok(x)) v.push(x[key]); } return v.length >= 3 ? mean(v) : null; };
+  const eaten7 = avg7("kcal", x => x.complete), burned7 = avg7("burned", x => x.over), steps7 = avg7("steps", x => x.over);
+
+  // tiles
+  const logged = known.filter(d => d.complete), both = logged.filter(d => d.burned != null), walked = known.filter(d => d.over && d.steps != null);
+  const past = foodDays.filter(d => d.day < N.today).length;
+  const eaten = mean(logged.map(d => d.kcal)), prot = mean(logged.map(d => d.protein));
+  const M = N.maintenance, T = N.protein_target;
+  // judged against your own maintenance, never Garmin's burn: its resting part is only a formula
+  const gap = M.ready && eaten !== null ? eaten - M.kcal : null;
+  const missing = [];
+  if (M.span < M.need_span) missing.push(`${M.need_span - M.span} more days of weigh-ins`);
+  else if (M.weigh_ins < M.need_weigh_ins) missing.push(`${M.need_weigh_ins - M.weigh_ins} more weigh-ins`);
+  if (!missing.length && M.logged < M.need_logged) missing.push(`${M.need_logged - M.logged} more fully logged days`);
+  const box = $("#nut-tiles"); box.replaceChildren();
+  for (const t of [
+    { k: "Eaten per day", v: fmt(eaten), u: "kcal", d: past ? `${logged.length} of ${past} days fully logged` : "no food logged in this period" },
+    { k: "Burned per day", v: fmt(mean(both.map(d => d.burned))), u: "kcal", d: "Garmin's rough estimate, same days" },
+    { k: "Eaten vs maintenance", v: gap === null ? "–" : signed(gap), u: "kcal", d: !M.ready ? "waiting for your weight trend" : gap === null ? "no food logged in this period" : Math.abs(gap) <= M.margin ? "about level" : gap > 0 ? "a surplus" : "a deficit" },
+    { k: "Protein per day", v: fmt(prot), u: "g", d: T ? `target ${T[0]}–${T[1]} g` + (prot === null ? "" : `, ${fmt(prot / N.kg, 1)} g per kg`) : "no body weight yet" },
+    { k: "Steps per day", v: fmt(mean(walked.map(d => d.steps))), u: "", d: `average of ${walked.length} days` },
+    { k: "Your maintenance", v: M.ready ? fmt(M.kcal) : "–", u: M.ready ? `± ${fmt(M.margin)} kcal` : "", d: M.ready ? `from your weight trend` + (M.garmin ? `; Garmin says ${fmt(M.garmin)}` : "") : `needs ${missing[0]}` },
+  ]) {
+    const n = el("div", { cls: "tile" }, box);
+    el("div", { cls: "k", text: t.k }, n);
+    const v = el("div", { cls: "v", text: t.v }, n);
+    if (t.u && t.v !== "–") el("small", { text: t.u }, v);
+    el("div", { cls: "d", text: t.d }, n);
+  }
+
+  const title = d => fullDate({ local: d.day + "T12:00" });
+  const kcal = v => v == null ? "–" : `${fmt(v)} kcal`, g = v => v == null ? "–" : `${fmt(v)} g`;
+  const status = d => d.kcal == null ? "not logged" : d.complete ? "complete" : d.over ? "incomplete" : "still today";
+  const faded = { key: "key-rect", style: "background:var(--s1);opacity:.35", label: "Today, or not fully logged (left out of averages)" };
+  let body = card("c-energy", "Eaten vs burned", `Bars are what you ate each day; the lines are 7-day averages. Days under ${fmt(N.min_day_kcal)} kcal count as not fully logged.`,
+    [{ key: "key-rect", style: "background:var(--s1);opacity:.75", label: "Eaten" }, { key: "key-line", style: "background:var(--s1)", label: "Eaten, 7-day average" },
+      { key: "key-line", style: "background:var(--s2)", label: "Burned, 7-day average" }, faded],
+    () => ({ head: [{ label: "Date" }, { label: "Eaten", num: true }, { label: "Burned", num: true }, { label: "Protein g", num: true }, { label: "Carbs g", num: true }, { label: "Fat g", num: true }, { label: "Log" }],
+      rows: [...foodDays].reverse().map(d => [title(d), fmt(d.kcal), fmt(d.burned), fmt(d.protein), fmt(d.carbs), fmt(d.fat), status(d)]) }));
+  dayChart(body, { days: foodDays, value: d => d.kcal, strong: d => d.complete, color: "--s1", label: "Calories per day", empty: "No food logged in this period.",
+    lines: [{ at: eaten7, color: "--s1" }, { at: burned7, color: "--s2" }],
+    tip: d => [title(d), [{ name: "Eaten", value: kcal(d.kcal), color: css("--s1"), key: "rect" }, { name: d.over ? "Burned" : "Burned so far", value: kcal(d.burned), color: css("--s2") },
+      { name: "Protein / carbs / fat", value: d.kcal == null ? "–" : `${fmt(d.protein)} / ${fmt(d.carbs)} / ${fmt(d.fat)} g` }, { name: "Log", value: status(d) }]] });
+
+  body = card("c-protein", "Protein", T ? `Shaded: ${N.protein_per_kg[0]}–${N.protein_per_kg[1]} g per kg at your ${fmt(N.kg, 1)} kg.` : "A target appears once your weight is synced.", null,
+    () => ({ head: [{ label: "Date" }, { label: "Protein g", num: true }, { label: "g per kg", num: true }, { label: "Log" }],
+      rows: [...foodDays].reverse().map(d => [title(d), fmt(d.protein), N.kg && d.protein != null ? fmt(d.protein / N.kg, 1) : "–", status(d)]) }));
+  dayChart(body, { days: foodDays, value: d => d.protein, strong: d => d.complete, color: "--s1", label: "Protein per day", empty: "No food logged in this period.", band: T,
+    tip: d => [title(d), [{ name: "Protein", value: g(d.protein), color: css("--s1"), key: "rect" }, { name: "Log", value: status(d) }]] });
+
+  body = card("c-steps", "Steps", "Everyday movement. Already counted in Garmin's calories burned.", [{ key: "key-rect", style: "background:var(--s3);opacity:.75", label: "Steps" }, { key: "key-line", style: "background:var(--s3)", label: "7-day average" }],
+    () => ({ head: [{ label: "Date" }, { label: "Steps", num: true }, { label: "Garmin goal", num: true }, { label: "Active kcal", num: true }],
+      rows: [...all].reverse().map(d => [title(d), fmt(d.steps), fmt(d.step_goal), fmt(d.active)]) }));
+  dayChart(body, { days: all, value: d => d.steps, strong: d => d.over, color: "--s3", label: "Steps per day", empty: "No steps yet: run a sync.", lines: [{ at: steps7, color: "--s3" }],
+    tip: d => [title(d), [{ name: d.over ? "Steps" : "Steps so far", value: fmt(d.steps), color: css("--s3"), key: "rect" }, { name: "Garmin goal", value: fmt(d.step_goal) }, { name: "Active calories", value: kcal(d.active) }]] });
+}
+
+// One bar per calendar day (faded when not `strong`), optional average lines and target band.
+function dayChart(container, { days, value, strong, color, lines = [], band, label, empty, tip: tipOf, height = 220 }) {
+  const vals = days.map(value).filter(v => v != null);
+  if (!vals.length) { container.replaceChildren(el("div", { cls: "empty", text: empty })); return; }
+  const f = frame(container, height, { label });
+  const nt = niceTicks(0, Math.max(...vals, band ? band[1] : 0, ...lines.flatMap(l => days.map(l.at)).filter(v => v != null)), 4);
+  const y = lin(0, nt.hi, f.height - f.m.b, f.m.t), yb = f.height - f.m.b + 0.5;
+  yAxis(f, y, nt.ticks, v => v >= 10000 ? `${fmt(v / 1000)}k` : fmt(v));
+  if (band) el("svg:rect", { x: f.m.l, y: y(band[1]), width: f.iw, height: y(band[0]) - y(band[1]), fill: css("--good"), opacity: 0.16 }, f.svg);
+  el("svg:line", { cls: "baseline", x1: f.m.l, x2: f.width - f.m.r, y1: yb, y2: yb }, f.svg);
+  const step = f.iw / days.length, bw = Math.max(1, Math.min(24, step * 0.66)), cx = i => f.m.l + step * (i + 0.5);
+  const every = Math.max(1, Math.ceil(days.length / Math.max(2, Math.floor(f.iw / 70))));
+  days.forEach((d, i) => {
+    if (i % every === 0) el("svg:text", { x: cx(i), y: yb + 15, "text-anchor": "middle", text: dayLabel(new Date(d.day + "T12:00")) }, f.svg);
+    const v = value(d);
+    if (v) el("svg:rect", { x: cx(i) - bw / 2, y: y(v), width: bw, height: Math.max(1, yb - y(v)), rx: Math.min(3, bw / 3), fill: css(color), opacity: strong(d) ? 0.75 : 0.3 }, f.svg);
+  });
+  for (const l of lines) {
+    let path = "", pen = false;
+    days.forEach((d, i) => { const v = l.at(d); if (v === null) { pen = false; return; } path += `${pen ? "L" : "M"}${cx(i).toFixed(1)},${y(v).toFixed(1)}`; pen = true; });
+    // a surface-coloured edge keeps the line readable over its bars
+    for (const s of [{ stroke: css("--surface"), "stroke-width": 5 }, { stroke: css(l.color), "stroke-width": 2.5 }])
+      if (path) el("svg:path", { d: path, fill: "none", "stroke-linejoin": "round", "stroke-linecap": "round", ...s }, f.svg);
+  }
+  const cross = el("svg:line", { cls: "crosshair", y1: f.m.t, y2: yb, visibility: "hidden" }, f.svg);
+  const hit = el("svg:rect", { cls: "hit", x: f.m.l, y: f.m.t, width: f.iw, height: f.ih, tabindex: 0, "aria-label": `${label}: use arrow keys to step through days` }, f.svg);
+  let idx = days.length;
+  const show = (i, evt) => { idx = Math.max(0, Math.min(days.length - 1, i)); cross.setAttribute("x1", cx(idx)); cross.setAttribute("x2", cx(idx)); cross.setAttribute("visibility", "visible"); showTip(evt, ...tipOf(days[idx])); };
+  const off = () => { cross.setAttribute("visibility", "hidden"); hideTip(); };
+  hit.addEventListener("pointermove", evt => { const b = f.svg.getBoundingClientRect(); show(Math.floor(((evt.clientX - b.left) * f.width / b.width - f.m.l) / step), evt); });
+  hit.addEventListener("pointerleave", off); hit.addEventListener("blur", off);
+  hit.addEventListener("keydown", evt => { if (evt.key !== "ArrowRight" && evt.key !== "ArrowLeft") return; show(idx + (evt.key === "ArrowRight" ? 1 : -1), { target: cross }); evt.preventDefault(); });
+}
+
 // ================================================================== CALENDAR
 const CAL_SPORTS = [
   { key: "running", label: "Running", color: "--s1" },
@@ -1932,6 +2079,7 @@ function boot() {
   addEventListener("hashchange", () => { const tab = location.hash.slice(1); if (tab && tab !== state.tab && $("#t-" + tab)) { state.tab = tab; render(); } });
   setInterval(() => { if (state.tab === "today" && DATA.today && !document.hidden) renderRecovery(); }, 60000);
   initTodayLive();
+  setInterval(() => { if (Date.now() - nut.at > 12 * 3600000) nut.data = null; if (state.tab === "nutrition" && !document.hidden) pullNutrition(); }, 10 * 60000);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (state.theme === "auto") render(); });
   let w = innerWidth;
   addEventListener("resize", () => { if (Math.abs(innerWidth - w) > 20) { w = innerWidth; render(); } });

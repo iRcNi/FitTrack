@@ -78,6 +78,17 @@ def _sync_wellness(cfg: Config, fetcher) -> None:
         print(f"warning: could not read sleep/HRV from Garmin: {exc}", file=sys.stderr)
 
 
+def _sync_activity_days(cfg: Config, fetcher) -> None:
+    """Daily steps and calories (Garmin source only). Never fails the sync."""
+    if not hasattr(fetcher, "fetch_daily_summaries"):
+        return
+    from .nutrition import sync_activity_days
+    try:
+        print(f"steps and calories: {sync_activity_days(cfg, fetcher)} days")
+    except Exception as exc:
+        print(f"warning: could not read steps/calories from Garmin: {exc}", file=sys.stderr)
+
+
 def _lyfta_enabled(cfg: Config) -> bool:
     value = cfg.lyfta.get("enabled", False)
     if not isinstance(value, bool):
@@ -146,6 +157,7 @@ def cmd_sync(cfg: Config, args) -> int:
         _refresh_zones(cfg, fetcher)
         if not args.no_wellness:
             _sync_wellness(cfg, fetcher)
+            _sync_activity_days(cfg, fetcher)
         code = max(code, _sync_weight(cfg))
     if args.lifts_only or (_lyfta_enabled(cfg) and not args.no_lifts):
         try:
@@ -191,9 +203,25 @@ def cmd_serve(cfg: Config, args) -> int:
         finally:
             conn.close()
 
+    from . import fatsecret
+    from .nutrition import compute as compute_nutrition
+    diary = fatsecret.Diary(cfg)
+
+    def nutrition() -> dict:
+        food, error = {}, None
+        try:
+            food = diary.days()
+        except fatsecret.FatSecretError as exc:      # steps and burn are still worth showing
+            error = str(exc)
+        conn = db.connect(cfg.db_path)
+        try:
+            return compute_nutrition(conn, cfg, food, food_error=error)
+        finally:
+            conn.close()
+
     hosts = cfg.server.get("allowed_hosts", [])
     server = make_server(path.parent, Path(args.config).resolve(), port=args.port, today=today,
-                         extra_hosts=hosts)
+                         nutrition=nutrition if fatsecret.enabled(cfg) else None, extra_hosts=hosts)
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"dashboard: {url}  (Refresh button syncs; Ctrl+C to stop)")
     for host in hosts:
@@ -514,7 +542,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--force", action="store_true", help="re-download and rebuild even if stored")
     s.add_argument("--no-analyze", action="store_true", help="skip `analyze` after syncing")
     s.add_argument("--no-lifts", action="store_true", help="skip the Lyfta sync")
-    s.add_argument("--no-wellness", action="store_true", help="skip sleep, HRV, resting HR and Body Battery")
+    s.add_argument("--no-wellness", action="store_true", help="skip sleep, HRV, resting HR, Body Battery, steps and calories")
     s.add_argument("--lifts-only", action="store_true", help="only sync Lyfta lifting workouts")
     s.set_defaults(func=cmd_sync)
 

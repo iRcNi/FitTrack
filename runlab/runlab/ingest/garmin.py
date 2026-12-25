@@ -41,6 +41,7 @@ ZIP_ACCEPT ="application/zip, application/x-zip-compressed, application/octet-st
 SLEEP_PATH = "/sleep-service/sleep/dailySleepSummariesByDate"
 HRV_PATH = "/hrv-service/hrv/daily/{start}/{end}"
 DAILY_HR_PATH = "/wellness-service/wellness/dailyHeartRate"
+DAILY_SUMMARIES_PATH = "/usersummary-service/v2/dailysummaries"
 BODY_BATTERY_PATH = "/wellness-service/wellness/bodyBattery/reports/daily"
 
 TOKEN_MARGIN_S = 300          # renew a token this long before it expires
@@ -212,6 +213,11 @@ class GarminFetcher:
     def fetch_body_battery(self, start: date, end: date) -> Any:
         """Daily Body Battery reports (list): charged, drained and timestamped levels."""
         return json.loads(self._get(BODY_BATTERY_PATH, {"startDate": start.isoformat(), "endDate": end.isoformat()})
+                          or b"null")
+
+    def fetch_daily_summaries(self, start: date, end: date) -> Any:
+        """Whole-day totals per day: steps, resting / active / total calories and more."""
+        return json.loads(self._get(DAILY_SUMMARIES_PATH, {"startDate": start.isoformat(), "endDate": end.isoformat()})
                           or b"null")
 
     def download_fit(self, activity_id: str) -> bytes:

@@ -74,6 +74,14 @@ match_window_min = 120    # link a workout to a Garmin strength session starting
 # stall_weeks = 4          # no PR for this long over stall_sessions sessions = stalled
 # leg_hours = 48           # runs within this many hours of a leg session are noted
 
+[fatsecret]
+# Nutrition tab: food from your FatSecret diary (read-only), next to Garmin's burn and steps.
+# The .env file holds FATSECRET_CONSUMER_KEY / _CONSUMER_SECRET / _ACCESS_TOKEN / _ACCESS_SECRET.
+# Food is fetched live by `runlab serve` and never saved: FatSecret allows 24 hours at most.
+# env_file = "../../FatSecret_log/.env"
+# min_day_kcal = 1200             # days below this count as not fully logged and are left out of averages
+# protein_g_per_kg = [1.6, 2.2]
+
 [plan]
 # Which saved Lyfta workouts the Today tab and `runlab today` choose from (title globs, any case).
 # Leave unset to use the ones you did in the last 6 weeks plus ones created in the last 30 days

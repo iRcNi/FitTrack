@@ -254,6 +254,7 @@ def build_dashboard(cfg: Config) -> Path:
             "lifts": _lifts(conn, cfg),
             "today": _today(conn, cfg),
             "weight": _weight(conn),
+            "nutrition": bool(cfg.fatsecret.get("env_file")),   # only whether to show the tab: food is never saved
         }
     finally:
         conn.close()

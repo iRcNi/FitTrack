@@ -13,7 +13,7 @@ from typing import Any, Iterable
 
 import pandas as pd
 
-SCHEMA_VERSION = 7  # v2: run_metrics, weather; v3: hr_zones, run_assessments; v4/v5: lift_*; v6: wellness_days, lift_templates; v7: weigh_ins (CREATE IF NOT EXISTS: upgrades in place)
+SCHEMA_VERSION = 8  # v2: run_metrics, weather; v3: hr_zones, run_assessments; v4/v5: lift_*; v6: wellness_days, lift_templates; v7: weigh_ins; v8: activity_days (CREATE IF NOT EXISTS: upgrades in place)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS activities (
@@ -244,6 +244,15 @@ CREATE TABLE IF NOT EXISTS wellness_days (      -- Garmin sleep / HRV / resting 
     synced_at       TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS activity_days (      -- Garmin steps and calories per local day
+    day             TEXT PRIMARY KEY,
+    steps           REAL,
+    step_goal       REAL,
+    kcal_resting    REAL,
+    kcal_active     REAL,              -- includes walking and workouts
+    kcal_total      REAL,
+    synced_at       TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS weigh_ins (          -- Eufy smart scale, one row per weigh-in
     profile         TEXT NOT NULL,     -- Eufy's id for the person
     weighed_at_utc  TEXT NOT NULL,
